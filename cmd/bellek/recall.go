@@ -35,7 +35,7 @@ func promptContext(id uuid.UUID, res *api.PromptResult, recall, first bool) stri
 	if first {
 		sb.WriteString(" When the user points at earlier work, find it with memory_search first, using one or two of their own words.")
 		sb.WriteString(" When the user asks for a piece of work, or you pull tasks from a tracker such as Linear or Jira, create each one with task_upsert, claim it with task_claim and move it to inProgress with task_status before your first edit, even for a small one line request, ")
-		sb.WriteString("and link related work with parentKey and dependsOn. ")
+		sb.WriteString("and link related work with parentKey, dependsOn, blockedBy and relatedTo. ")
 		sb.WriteString("Before your final answer, record decisions with memory_note kind decision, lessons and open questions with memory_note tagged lesson or question, ")
 		sb.WriteString("and move the task with task_status: done when finished, review when it needs a look, blocked with the reason when something outside your control stops it, cancelled when dropped. ")
 		sb.WriteString("When you move a task to done or review, write a memory_note tagged report with key <task key>-report and relatedKey the task, with the headings ## What, ## Why, ## Changes and ## Conclusion. ")
