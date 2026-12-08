@@ -45,6 +45,8 @@ type hookInput struct {
 	ToolInput            json.RawMessage `json:"tool_input"`
 	LastAssistantMessage string          `json:"last_assistant_message"`
 	TranscriptPath       string          `json:"transcript_path"`
+	AgentID              string          `json:"agent_id"`
+	StopHookActive       bool            `json:"stop_hook_active"`
 }
 
 type hookAPI interface {
@@ -163,9 +165,21 @@ func (r *hookRunner) run(ctx context.Context, event string, in hookInput) error 
 }
 
 func (r *hookRunner) sessionStart(ctx context.Context, in hookInput) error {
-	if in.Source != "resume" {
+	marker := r.state.Recalled(in.SessionID)
+	switch in.Source {
+	case "resume":
+		// The session end removed the marker, and the resumed context still holds what it read.
+		if !marker.Consulted {
+			marker.Consulted = true
+			r.saveRecall("session-start", in.SessionID, marker)
+		}
+	default:
 		// A new or compacted context has lost the instruction and the file lines, so both come back once.
+		// A fork carries its parent's context, and with it what the parent read.
 		r.state.DeleteRecall(in.SessionID)
+		if in.Source == "fork" || in.Source == "compact" && marker.Consulted {
+			r.saveRecall("session-start", in.SessionID, recallMarker{Consulted: true})
+		}
 	}
 	id, live := r.state.Load(in.SessionID)
 	if live && in.Source == "clear" {
@@ -385,7 +399,7 @@ func (r *hookRunner) prompt(ctx context.Context, in hookInput) error {
 			res = got
 		}
 	}
-	if err := r.answer("UserPromptSubmit", promptContext(id, res, r.cfg.Recalls("prompt"), first)); err != nil {
+	if err := r.answer("UserPromptSubmit", promptContext(id, res, r.cfg.Recalls("prompt"), first, r.cfg.Recalls("gate"))); err != nil {
 		return err
 	}
 	marker.Instructed = true
@@ -460,6 +474,9 @@ func (r *hookRunner) recallFiles(claudeID string, items []api.Artifact) error {
 }
 
 func (r *hookRunner) stop(ctx context.Context, in hookInput) error {
+	if err := r.gateStop(in); err != nil {
+		return err
+	}
 	id, ok := r.state.Load(in.SessionID)
 	if !ok || !r.cfg.Captures("progress") {
 		return nil

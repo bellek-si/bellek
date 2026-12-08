@@ -7,7 +7,7 @@
       { "hooks": [ { "type": "command", "command": "bellek hook prompt", "timeout": 5 } ] }
     ],
     "PreToolUse": [
-      { "matcher": "Bash", "hooks": [ { "type": "command", "command": "bellek hook pre-tool-use", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook pre-tool-use", "timeout": 5 } ] }
     ],
     "PostToolUse": [
       { "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [ { "type": "command", "command": "bellek hook tool-use", "timeout": 5 } ] }

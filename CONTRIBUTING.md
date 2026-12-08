@@ -21,7 +21,7 @@ make build   # dist/bellek for this machine
 Read [CLAUDE.md](CLAUDE.md) for the rules the code follows. The ones people trip on:
 
 - `bellek mcp` speaks the protocol on stdout and a hook prints at most one JSON answer there. Logs go to stderr.
-- A hook exits zero whatever happens at runtime, so a missing server never blocks Claude Code.
+- A hook exits zero whatever happens at runtime, so a missing server never blocks Claude Code. The gate refuses a tool call through its answer, never through the exit code.
 - Text a hook sends, and the location the MCP bridge adds, goes through `internal/redact` first.
 
 ## Pull requests

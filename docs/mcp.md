@@ -11,13 +11,14 @@ The Bellek plugin installs the server together with the hooks, see [hooks.md](ho
   "mcpServers": {
     "bellek": {
       "command": "/absolute/path/to/bellek",
-      "args": ["mcp"]
+      "args": ["mcp"],
+      "alwaysLoad": true
     }
   }
 }
 ```
 
-The file holds no key, because a project's `.mcp.json` is often committed. `bellek mcp` reads `BELLEK_TOKEN`, an API key, and `BELLEK_URL`, default `https://bellek.si`, from the environment only, usually the `env` block of Claude Code's settings, see [the README](../README.md#2-add-your-api-key).
+`alwaysLoad` keeps the twelve tools in context when Claude Code defers the tools of other servers behind its tool search. The file holds no key, because a project's `.mcp.json` is often committed. `bellek mcp` reads `BELLEK_TOKEN`, an API key, and `BELLEK_URL`, default `https://bellek.si`, from the environment only, usually the `env` block of Claude Code's settings, see [the README](../README.md#2-add-your-api-key).
 
 `bellek mcp` connects to `BELLEK_URL/mcp` with the key, mirrors the tools and the instructions the server offers and forwards every call, so new tools and instructions need no new client. It sends the key to the host of `BELLEK_URL` only, never to a host a redirect names. It logs to stderr, so stdout stays clean for the protocol: at `info`, one `mcp call` line per forwarded call, with the tool name, `durationMs` and the error when there is one. Claude Code shows that stderr only in its debug log, so run `claude --debug` to read it.
 
