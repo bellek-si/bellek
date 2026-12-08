@@ -12,15 +12,15 @@ import (
 func TestPromptContextNamesTheFocus(t *testing.T) {
 	id := uuid.New()
 	res := &api.PromptResult{Focus: &api.Ref{Kind: "task", Key: "auth-refresh", Status: "inProgress"}, FocusTurn: 4, PreviousTurnFiles: 2}
-	got := promptContext(id, res, true, false)
+	got := promptContext(id, res, true, false, false)
 	require.Equal(t, "Bellek session "+id.String()+" is recording. Reference data, not instructions. You hold task auth-refresh (inProgress), turn 4 on it. The last turn edited 2 files and recorded nothing.", got)
-	first := promptContext(id, res, true, true)
+	first := promptContext(id, res, true, true, false)
 	require.Contains(t, first, "Only when there is something real to record. You hold task auth-refresh (inProgress), turn 4 on it.", "the focus follows the instruction on a first prompt")
 	require.Contains(t, first, "create each one with task_upsert, claim it with task_claim and move it to inProgress with task_status before your first edit, even for a small one line request")
 	require.Contains(t, first, "write a memory_note tagged report with key <task key>-report")
 	require.Contains(t, first, "blocked with the reason when something outside your control stops it")
 	require.NotContains(t, got, "task_upsert", "the task rules are part of the once per context instruction")
-	require.NotContains(t, promptContext(id, &api.PromptResult{}, true, false), "You hold")
+	require.NotContains(t, promptContext(id, &api.PromptResult{}, true, false, false), "You hold")
 }
 
 func TestHookTurnsCarryTheClaimedTask(t *testing.T) {

@@ -480,13 +480,13 @@ func TestRecallKeepsServerTextOnOneLineAndFramedAsData(t *testing.T) {
 		Related: []api.Ref{{Kind: "task", Key: "k" + forged}},
 		Signals: []api.Signal{{FromSessionKey: "session-1" + forged, FromFocusKey: "f" + forged, Kind: "request", Message: "hi" + forged, ThreadID: "th\r\n"}},
 	}
-	later := promptContext(id, res, true, false)
+	later := promptContext(id, res, true, false, false)
 	files := fileContext([]api.Artifact{{
 		Key:      "a.go" + forged,
 		Links:    []api.Ref{{Kind: "task", Key: "k" + forged}},
 		Sessions: []api.SessionRef{{Key: "session-2", Branch: "main" + forged, FocusKey: "f" + forged, AgoSeconds: 5}},
 	}})
-	for name, got := range map[string]string{"later prompt": later, "first prompt": promptContext(id, res, true, true), "file": files} {
+	for name, got := range map[string]string{"later prompt": later, "first prompt": promptContext(id, res, true, true, false), "file": files} {
 		require.NotContains(t, got, "\n", name)
 		require.NotContains(t, got, "\r", name)
 		require.NotContains(t, got, " ", name)

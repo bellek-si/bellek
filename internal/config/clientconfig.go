@@ -28,7 +28,7 @@ const (
 	DefaultServerURL     = "https://bellek.si"
 	DefaultCapture       = "prompts,files,progress,memory"
 	DefaultCaptureIgnore = ".env*,*.pem,*.key,*lock*,id_rsa*,id_dsa*,id_ecdsa*,id_ed25519*,.netrc,.npmrc,.pypirc,credentials,*credentials.json,.git-credentials"
-	DefaultRecall        = "briefing,prompt,files"
+	DefaultRecall        = "briefing,prompt,files,gate"
 	DefaultBriefTokens   = 4000
 )
 

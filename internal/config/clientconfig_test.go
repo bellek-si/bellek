@@ -31,7 +31,7 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, []string{".env*", "*.pem", "*.key", "*lock*", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".netrc", ".npmrc", ".pypirc", "credentials", "*credentials.json", ".git-credentials"}, cfg.CaptureIgnore)
 	require.True(t, cfg.Captures("files"))
 	require.False(t, cfg.Captures("thoughts"), "an unknown stream is never captured")
-	require.Equal(t, []string{"briefing", "prompt", "files"}, cfg.Recall)
+	require.Equal(t, []string{"briefing", "prompt", "files", "gate"}, cfg.Recall)
 	require.Equal(t, 4000, cfg.BriefTokens)
 	require.True(t, cfg.Recalls("prompt"))
 }
@@ -43,7 +43,7 @@ func TestLoadRecall(t *testing.T) {
 		set    bool
 		want   []string
 	}{
-		{"default", "", false, []string{"briefing", "prompt", "files"}},
+		{"default", "", false, []string{"briefing", "prompt", "files", "gate"}},
 		{"explicit list", " briefing , files ", true, []string{"briefing", "files"}},
 		{"empty turns recall off", "", true, nil},
 	}

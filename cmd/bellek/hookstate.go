@@ -177,6 +177,8 @@ type recallMarker struct {
 	Instructed bool        `json:"instructed"`
 	Files      []string    `json:"files"`
 	Signals    []uuid.UUID `json:"signals"`
+	Consulted  bool        `json:"consulted,omitempty"`
+	Refused    int         `json:"refused,omitempty"`
 }
 
 func (s *hookState) Recalled(claudeID string) recallMarker {
@@ -205,7 +207,20 @@ func (s *hookState) SaveRecalled(claudeID string, m recallMarker) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(p, raw, 0o600)
+	// Hooks of parallel tool calls read the marker while another writes it.
+	tmp, err := os.CreateTemp(s.recall(), filepath.Base(p)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(raw); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), p)
 }
 
 type spooled struct {

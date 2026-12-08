@@ -41,7 +41,7 @@ func TestPluginHooksMatchTheSettingsExample(t *testing.T) {
 		for _, group := range plugin.Hooks[event] {
 			switch event {
 			case "PreToolUse":
-				require.Equal(t, "Bash", group.Matcher, "only a Bash call takes a snapshot")
+				require.Empty(t, group.Matcher, "the gate reads every tool call")
 			case "PostToolUse":
 				require.Equal(t, strings.Join(append(slices.Clone(editorTools), "Bash"), "|"), group.Matcher,
 					"the tools the hook is called for are the tools touchedPaths reads, and Bash")
@@ -69,11 +69,13 @@ func TestPluginManifestAndServer(t *testing.T) {
 
 	var servers struct {
 		MCPServers map[string]struct {
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
+			Command    string   `json:"command"`
+			Args       []string `json:"args"`
+			AlwaysLoad bool     `json:"alwaysLoad"`
 		} `json:"mcpServers"`
 	}
 	readJSON(t, "plugin/.mcp.json", &servers)
+	require.True(t, servers.MCPServers["bellek"].AlwaysLoad, "a deferred tool is one the model has to look for first")
 	require.Equal(t, "bellek", servers.MCPServers["bellek"].Command)
 	require.Equal(t, []string{"mcp"}, servers.MCPServers["bellek"].Args)
 

@@ -23,6 +23,9 @@ type bashSnapshot struct {
 }
 
 func (r *hookRunner) preToolUse(ctx context.Context, in hookInput) error {
+	if refused, err := r.gateTool(in); refused || err != nil {
+		return err
+	}
 	if in.ToolName != "Bash" || !r.cfg.Captures("files") {
 		return nil
 	}

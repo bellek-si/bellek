@@ -10,7 +10,7 @@
 | `session-start` on a reused session | `GET /v1/briefing` | The Bellek session id and the briefing budget |
 | `session-start` | `POST /v1/notes` | One note per Claude Code memory file that changed since the last start, see [Memory sync](hooks.md#memory-sync) |
 | `prompt` | `POST /v1/sessions/:id/prompt` | Your prompt, cut at 16 KiB, and the ids of the signals the last prompt showed |
-| `pre-tool-use` | none | Saves the size and time of the files `git status` lists, on your machine only |
+| `pre-tool-use` | none | Reads the name of the tool about to run, for [the gate](hooks.md#the-gate), and saves the size and time of the files `git status` lists. Both stay on your machine |
 | `tool-use` | `POST /v1/sessions/:id/artifacts` | The paths of the files the tool wrote, relative to the repository. Never their contents. Paths matching `BELLEK_CAPTURE_IGNORE` are left out |
 | `tool-use` on a memory file | `POST /v1/notes` | That memory file as a note |
 | `stop` | `POST /v1/sessions/:id/progress` | The closing message of the turn, cut at 16 KiB, and the name Claude Code gave the session when it changed |
