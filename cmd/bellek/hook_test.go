@@ -47,7 +47,7 @@ func newHookFixture(t *testing.T) *hookFixture {
 	f.r = &hookRunner{
 		memory: memoryLocator{configDir: f.config, toplevel: func(string) string { return "/repo" }},
 		api:    f.api, state: f.state, out: f.out,
-		cfg: &config.Config{Capture: []string{"prompts", "files", "progress", "memory"}, CaptureIgnore: []string{".env*"}},
+		cfg: &config.Config{TokenSource: config.TokenFromEnv, Capture: []string{"prompts", "files", "progress", "memory"}, CaptureIgnore: []string{".env*"}},
 		logf: func(event, format string, args ...any) {
 			f.logs = append(f.logs, event+": "+fmt.Sprintf(format, args...))
 		},
@@ -508,6 +508,28 @@ func TestHookSessionStartSaysWhenTheKeyIsRefused(t *testing.T) {
 	f.r.cfg.Recall = nil
 	require.Error(t, f.r.run(f.ctx, "session-start", hookInput{SessionID: "c", Cwd: "/repo", Source: "startup"}))
 	require.Empty(t, f.out.String(), "BELLEK_RECALL= keeps the hook silent")
+}
+
+func TestHookRefusedKeyNamesWhereTheKeyCameFrom(t *testing.T) {
+	tests := []struct {
+		source string
+		want   string
+	}{
+		{config.TokenFromEnv, "Bellek at http://bellek.test:8080 refused BELLEK_TOKEN, so this session is not recorded. The key may be revoked or expired; create a new one on the settings page."},
+		{config.TokenFromLogin, "Bellek at http://bellek.test:8080 refused the stored login, so this session is not recorded. The key may be revoked or expired; run bellek login again."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.source, func(t *testing.T) {
+			f := newHookFixture(t)
+			f.r.cfg.Recall = []string{"briefing"}
+			f.r.cfg.ServerURL = "http://bellek.test:8080"
+			f.r.cfg.TokenSource = tt.source
+			f.api.errs["SessionStart"] = errRefusedKey
+
+			require.Error(t, f.r.run(f.ctx, "session-start", hookInput{SessionID: "c", Cwd: "/repo", Source: "startup"}))
+			require.Contains(t, f.out.String(), tt.want)
+		})
+	}
 }
 
 func TestHookPromptSaysOnceWhenTheKeyIsRevokedMidSession(t *testing.T) {

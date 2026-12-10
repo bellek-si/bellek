@@ -29,7 +29,7 @@ var doctorCmd = &cobra.Command{
 		}
 		me, err := c.Me(cmd.Context())
 		if client.IsCode(err, api.CodeUnauthorized) {
-			return errors.New("the server refused BELLEK_TOKEN: the key is unknown, revoked or expired")
+			return fmt.Errorf("the server refused %s: the key is unknown, revoked or expired", a.cfg.TokenSource)
 		}
 		if err != nil {
 			return err

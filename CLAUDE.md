@@ -22,7 +22,7 @@ This repository holds the `bellek` command, the Claude Code plugin and the hook 
 - A hook exits zero whatever happens at runtime, so a missing server never blocks Claude Code. The gate in `cmd/bellek/gate.go` refuses through its answer, never through the exit code, makes no server call, and stays open in a session that is not recorded. A malformed invocation still fails loudly, so a typo in `hooks.json` or an event a future Claude Code sends is not swallowed.
 - Capture text, the session name and the location a hook or the MCP bridge sends go through `internal/redact` before they leave the machine. The server does not scan again. [docs/privacy.md](docs/privacy.md) lists what each hook sends; keep it true when a hook changes.
 - `plugin/hooks/hooks.json` stays identical to `hooks/claude-code/settings.example.json`, which `cmd/bellek/plugin_test.go` checks.
-- The client reads its settings from the environment only, never from a file.
+- The client reads its settings from the environment. The one file it reads is the key `bellek login` stores, through `internal/credentials`, and only when `BELLEK_TOKEN` is unset. A test that unsets `BELLEK_TOKEN` first points `HOME` and `XDG_CONFIG_HOME` at a temporary folder, as `isolateHome` in `cmd/bellek` and `clearEnv` in `internal/config` do, so it never reads the login of the machine it runs on.
 - Every `run` step in `.github/workflows` is a single make target, so CI runs the same on a laptop. `cmd/bellek/workflows_test.go` checks it.
 - Release asset names carry no version, so `releases/latest/download/<name>` always works. The tag, the GitHub release, the plugin manifest and the Homebrew formula use the same `vX.Y.Z`.
 - JSON field names are camelCase.

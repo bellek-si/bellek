@@ -150,6 +150,13 @@ func TestEveryCallSendsItsMethodPathAndBody(t *testing.T) {
 			},
 			http.MethodGet, "/v1/nodes/t1/report?kind=task&projectKey=bellek", "",
 		},
+		{
+			"revoke key", http.StatusNoContent, "",
+			func(t *testing.T, c *client.Client) {
+				require.NoError(t, c.RevokeKey(ctx))
+			},
+			http.MethodDelete, "/v1/me/key", "",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,6 +189,9 @@ func TestCallsReportTheErrorTheServerAnswers(t *testing.T) {
 		{"a refused key", http.StatusUnauthorized, api.CodeUnauthorized, "missing or invalid key", func(c *client.Client) error {
 			_, err := c.Doctor(ctx)
 			return err
+		}},
+		{"a key revoked twice", http.StatusUnauthorized, api.CodeUnauthorized, "missing or invalid key", func(c *client.Client) error {
+			return c.RevokeKey(ctx)
 		}},
 		{"a session start without an agent", http.StatusBadRequest, api.CodeValidation, "invalid input: agentKind is required", func(c *client.Client) error {
 			_, err := c.SessionStart(ctx, api.SessionStartInput{RepoRemote: "github.com/acme/x"})

@@ -56,6 +56,7 @@ func serveFake(t *testing.T) *fakeServer {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/me", s.serveMe)
+	mux.HandleFunc("DELETE /v1/me/key", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /v1/doctor", s.serveDoctor)
 	mux.HandleFunc("GET /v1/projects/{key}/export", s.serveExport)
 	mux.HandleFunc("POST /v1/projects/{key}/import", s.serveImport)
@@ -79,6 +80,7 @@ func serveFake(t *testing.T) *fakeServer {
 	}))
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL
+	isolateHome(t)
 	t.Setenv("BELLEK_URL", srv.URL)
 	t.Setenv("BELLEK_TOKEN", fakeKey)
 	return s
