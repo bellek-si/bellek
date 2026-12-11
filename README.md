@@ -39,9 +39,15 @@ go install github.com/bellek-si/bellek/cmd/bellek@latest
 
 Keep the folder on your `PATH`: the hooks and the MCP server call `bellek` by name.
 
-### 2. Add your API key
+### 2. Log in
 
-Sign in at [bellek.si](https://bellek.si) and create a key on the API keys page under Settings. The page shows the key once, inside a block to paste into the `env` of `~/.claude/settings.json`:
+```bash
+bellek login
+```
+
+It opens a page at [bellek.si](https://bellek.si) where you pick a workspace and approve. The command then stores an API key for this machine in `credentials.json` in your config folder, readable by you alone. `bellek logout` revokes the key and removes it. See [configuration.md](docs/configuration.md#login).
+
+On a machine without a browser, in CI or for a repository that works in another workspace, use a key instead. Create it on the API keys page under Settings. The page shows the key once, inside a block to paste into the `env` of `~/.claude/settings.json`:
 
 ```json
 {
@@ -51,7 +57,7 @@ Sign in at [bellek.si](https://bellek.si) and create a key on the API keys page 
 }
 ```
 
-The file now holds your key, so keep it readable by you alone: `chmod 600 ~/.claude/settings.json`. A key belongs to you in one workspace. For a repository that works in another workspace, put that workspace's key in the repository's untracked `.claude/settings.local.json` instead.
+The file now holds your key, so keep it readable by you alone: `chmod 600 ~/.claude/settings.json`. A key belongs to you in one workspace, and `BELLEK_TOKEN` wins over the stored login. For a repository that works in another workspace, put that workspace's key in the repository's untracked `.claude/settings.local.json`.
 
 ### 3. Install the plugin
 
@@ -60,7 +66,7 @@ claude plugin marketplace add bellek-si/bellek
 claude plugin install bellek@bellek --scope user
 ```
 
-Start Claude Code in a git repository: each session starts with the Bellek briefing in context. To check the setup from a shell, export `BELLEK_TOKEN` and run:
+Start Claude Code in a git repository: each session starts with the Bellek briefing in context. To check the setup from a shell, run:
 
 ```bash
 bellek doctor

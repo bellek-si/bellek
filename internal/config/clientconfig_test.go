@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/bellek-si/bellek/internal/credentials"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,6 +17,10 @@ func clearEnv(t *testing.T) {
 		t.Setenv(k, "")
 		require.NoError(t, os.Unsetenv(k))
 	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
+	t.Setenv("AppData", dir)
 }
 
 func TestLoadDefaults(t *testing.T) {
@@ -127,7 +132,7 @@ func TestLoadReadsTheEnvironmentOnly(t *testing.T) {
 	t.Chdir(cwd)
 
 	_, err := Load()
-	require.EqualError(t, err, "BELLEK_TOKEN is required", "a key in a file is never used")
+	require.EqualError(t, err, "no API key for https://bellek.si: run bellek login, or set BELLEK_TOKEN", "a key in a .env file is never used")
 
 	t.Setenv("BELLEK_TOKEN", testToken)
 	cfg, err := Load()
@@ -163,4 +168,53 @@ func TestClearTextIsPlainHTTPToAnotherMachine(t *testing.T) {
 			require.Equal(t, tt.want, (&Config{ServerURL: tt.url}).ClearText())
 		})
 	}
+}
+
+func TestLoadUsesTheStoredLoginOnlyWithoutBellekToken(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("BELLEK_URL", "http://localhost:8080/")
+	require.NoError(t, credentials.Save("http://localhost:8080", credentials.Credential{Token: "bk_stored"}))
+	require.NoError(t, credentials.Save("https://bellek.si", credentials.Credential{Token: "bk_other_server"}))
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, "bk_stored", cfg.Token, "the login of the server in BELLEK_URL")
+	require.Equal(t, TokenFromLogin, cfg.TokenSource)
+
+	t.Setenv("BELLEK_TOKEN", testToken)
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.Equal(t, testToken, cfg.Token, "BELLEK_TOKEN wins")
+	require.Equal(t, TokenFromEnv, cfg.TokenSource)
+}
+
+func TestLoadWithoutKeyNeedsNoKey(t *testing.T) {
+	clearEnv(t)
+	cfg, err := LoadWithoutKey()
+	require.NoError(t, err)
+	require.Equal(t, DefaultServerURL, cfg.ServerURL)
+	require.Empty(t, cfg.Token)
+}
+
+func TestLoadRefusesAStoredLoginThatIsNotAKey(t *testing.T) {
+	clearEnv(t)
+	require.NoError(t, credentials.Save(DefaultServerURL, credentials.Credential{Token: "static"}))
+	_, err := Load()
+	require.ErrorContains(t, err, "bellek login")
+}
+
+func TestLoadReadsTheStoredLoginOnlyWhenItNeedsIt(t *testing.T) {
+	clearEnv(t)
+	path, err := credentials.Path()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("{"), 0o600))
+
+	_, err = Load()
+	require.ErrorContains(t, err, "is not valid JSON", "a broken file is reported, not taken as no login")
+
+	t.Setenv("BELLEK_TOKEN", testToken)
+	cfg, err := Load()
+	require.NoError(t, err, "BELLEK_TOKEN never reads the file")
+	require.Equal(t, testToken, cfg.Token)
 }

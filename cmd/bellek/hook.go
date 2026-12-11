@@ -651,7 +651,11 @@ func rejected(err error) bool {
 }
 
 func (r *hookRunner) refused() string {
-	return fmt.Sprintf("Bellek at %s refused BELLEK_TOKEN, so this session is not recorded. The key may be revoked or expired; create a new one on the settings page.", r.cfg.ServerURL)
+	fix := "create a new one on the settings page"
+	if r.cfg.TokenSource == config.TokenFromLogin {
+		fix = "run bellek login again"
+	}
+	return fmt.Sprintf("Bellek at %s refused %s, so this session is not recorded. The key may be revoked or expired; %s.", r.cfg.ServerURL, r.cfg.TokenSource, fix)
 }
 
 func (r *hookRunner) warn(event, format string, args ...any) {

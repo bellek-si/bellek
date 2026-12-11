@@ -14,6 +14,7 @@ var configCmd = &cobra.Command{
 		out := cmd.OutOrStdout()
 		fmt.Fprintf(out, "serverUrl=%s\n", a.cfg.ServerURL)
 		fmt.Fprintf(out, "token=%s\n", mask(a.cfg.Token))
+		fmt.Fprintf(out, "tokenSource=%s\n", a.cfg.TokenSource)
 		fmt.Fprintf(out, "logLevel=%s\n", a.cfg.LogLevel)
 		fmt.Fprintf(out, "capture=%s\n", strings.Join(a.cfg.Capture, ","))
 		fmt.Fprintf(out, "captureIgnore=%s\n", strings.Join(a.cfg.CaptureIgnore, ","))

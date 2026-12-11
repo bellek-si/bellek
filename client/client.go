@@ -141,6 +141,11 @@ func (c *Client) Me(ctx context.Context) (*api.Me, error) {
 	return call[api.Me](ctx, c, http.MethodGet, "/v1/me", nil)
 }
 
+// RevokeKey deletes the key this client sends, and no other.
+func (c *Client) RevokeKey(ctx context.Context) error {
+	return c.do(ctx, http.MethodDelete, "/v1/me/key", nil, nil)
+}
+
 func (c *Client) Doctor(ctx context.Context) (api.DoctorReport, error) {
 	var out api.DoctorReport
 	err := c.do(ctx, http.MethodGet, "/v1/doctor", nil, &out)

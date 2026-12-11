@@ -14,7 +14,7 @@ Report anything that lets the client:
 
 - send something it should not, such as a secret the redaction should have removed, a file under `BELLEK_CAPTURE_IGNORE`, or text from a session that capture is off for
 - send your API key anywhere but `BELLEK_URL`
-- write outside its state directory or the folder you passed to `bellek export`
+- write outside its state directory, the `credentials.json` of `bellek login` or the folder you passed to `bellek export`
 - run a command or change a file because of something the server sent
 
 The hosted service at https://bellek.si is in scope too. Report problems with it to the same address.

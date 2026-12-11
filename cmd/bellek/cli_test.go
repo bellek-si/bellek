@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -52,12 +53,22 @@ func TestVersionCommandPrintsTheVersion(t *testing.T) {
 func setConfigEnv(t *testing.T) {
 	t.Helper()
 	t.Chdir(t.TempDir())
+	isolateHome(t)
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("BELLEK_TOKEN", "bk_"+strings.Repeat("x", 16))
 	t.Setenv("BELLEK_URL", closedServer)
 }
 
 const closedServer = "http://127.0.0.1:1"
+
+// isolateHome keeps a test away from the login stored on the machine it runs on.
+func isolateHome(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
+	t.Setenv("AppData", dir)
+}
 
 func resetFlags(t *testing.T, cmd *cobra.Command) {
 	t.Helper()
