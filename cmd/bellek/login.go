@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -27,6 +28,7 @@ import (
 
 const (
 	loginWait       = 5 * time.Minute
+	loginCodePrompt = "Login code: "
 	loginDonePage   = "<!doctype html><meta charset=\"utf-8\"><title>Bellek</title><p>bellek is logged in. You can close this tab.</p>"
 	loginFailedPage = "<!doctype html><meta charset=\"utf-8\"><title>Bellek</title><p>The login did not finish. See the terminal where bellek login runs.</p>"
 )
@@ -48,7 +50,7 @@ var loginCmd = &cobra.Command{
 		}
 		ctx, cancel := context.WithTimeout(cmd.Context(), loginWait)
 		defer cancel()
-		return runLogin(ctx, cfg, cmd.OutOrStdout(), open)
+		return runLogin(ctx, cfg, typed(cmd.InOrStdin()), cmd.OutOrStdout(), open)
 	},
 }
 
@@ -65,12 +67,26 @@ var logoutCmd = &cobra.Command{
 	},
 }
 
-type loginAnswer struct {
-	token string
-	err   error
+// typed gives the input only when a person can type into it, so a script that
+// pipes something else into bellek login does not have it read as codes.
+func typed(in io.Reader) io.Reader {
+	f, ok := in.(*os.File)
+	if !ok {
+		return in
+	}
+	if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return nil
+	}
+	return f
 }
 
-func runLogin(ctx context.Context, cfg *config.Config, out io.Writer, open func(string) error) error {
+type loginAnswer struct {
+	token  string
+	err    error
+	pasted bool
+}
+
+func runLogin(ctx context.Context, cfg *config.Config, in io.Reader, out io.Writer, open func(string) error) error {
 	public, private, err := api.NewSealKeys()
 	if err != nil {
 		return err
@@ -123,9 +139,19 @@ func runLogin(ctx context.Context, cfg *config.Config, out io.Writer, open func(
 	if cfg.ClearText() {
 		fmt.Fprintf(out, "warning: %s is plain http to another machine, so the key crosses the network unencrypted\n", cfg.ServerURL)
 	}
-	fmt.Fprintf(out, "Open this page in a browser on this machine and approve the login:\n\n  %s\n\nWaiting for the approval.\n", page)
+	fmt.Fprintf(out, "Approve the login in a browser:\n\n  %s\n\n", page)
 	if open != nil {
 		_ = open(page)
+	}
+	var lines *bufio.Scanner
+	pasting := make(chan struct{})
+	if in != nil {
+		lines = bufio.NewScanner(in)
+		fmt.Fprint(out, loginCodePrompt)
+		go func() {
+			defer close(pasting)
+			readLoginCodes(lines, out, state, public, private, answers)
+		}()
 	}
 
 	var a loginAnswer
@@ -137,6 +163,9 @@ func runLogin(ctx context.Context, cfg *config.Config, out io.Writer, open func(
 		}
 		return ctx.Err()
 	}
+	if in != nil && !a.pasted {
+		fmt.Fprintln(out)
+	}
 	if a.err != nil {
 		return a.err
 	}
@@ -144,6 +173,15 @@ func runLogin(ctx context.Context, cfg *config.Config, out io.Writer, open func(
 	me, err := client.New(cfg.ServerURL, a.token, client.WithVersion(Version)).Me(ctx)
 	if err != nil {
 		return fmt.Errorf("the server did not accept the new key: %w", err)
+	}
+	if a.pasted {
+		// A code can be made by anyone who saw the page address, so the
+		// person confirms whose key it is before it is kept.
+		<-pasting
+		fmt.Fprintf(out, "This key acts as %s <%s> in workspace %s. Store it? [y/N] ", printable(me.User.Name), printable(me.User.Email), printable(me.Workspace.Name))
+		if !lines.Scan() || !strings.EqualFold(strings.TrimSpace(lines.Text()), "y") {
+			return errors.New("the key was not stored")
+		}
 	}
 	stored := credentials.Credential{Token: a.token, KeyName: me.Key.Name, User: me.User.Email, Workspace: me.Workspace.Name, CreatedAt: time.Now().UTC()}
 	if err := credentials.Save(cfg.ServerURL, stored); err != nil {
@@ -155,6 +193,31 @@ func runLogin(ctx context.Context, cfg *config.Config, out io.Writer, open func(
 		fmt.Fprintln(out, "BELLEK_TOKEN is set and wins over the stored login. Unset it to use this login.")
 	}
 	return nil
+}
+
+// readLoginCodes takes the codes a person pastes while the command waits. A
+// line that is not this login's code is reported and the wait goes on.
+func readLoginCodes(lines *bufio.Scanner, out io.Writer, state string, public, private *[32]byte, answers chan<- loginAnswer) {
+	for lines.Scan() {
+		line := strings.TrimSpace(lines.Text())
+		if line == "" {
+			continue
+		}
+		got, sealed, ok := api.SplitClientLoginCode(line)
+		if ok && subtle.ConstantTimeCompare([]byte(got), []byte(state)) == 1 {
+			if token, err := api.OpenKey(sealed, public, private); err == nil {
+				select {
+				case answers <- loginAnswer{token: token, pasted: true}:
+				default:
+				}
+				return
+			}
+		}
+		fmt.Fprint(out, "Not the code of this login.\n"+loginCodePrompt)
+	}
+	if lines.Err() != nil {
+		fmt.Fprintln(out, "\nThat line was too long to be a code. Finish in the browser, or run bellek login again.")
+	}
 }
 
 func runLogout(ctx context.Context, cfg *config.Config, out io.Writer) error {
@@ -183,7 +246,7 @@ func runLogout(ctx context.Context, cfg *config.Config, out io.Writer) error {
 // says whose key was stored.
 func printable(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return -1
 		}
 		return r

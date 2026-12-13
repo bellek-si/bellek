@@ -23,13 +23,15 @@ bellek login
 bellek logout
 ```
 
-`bellek login` prints a page address on the server in `BELLEK_URL` and opens it in the browser; `--no-browser` only prints it. Log in there, pick a workspace, name the key and approve. The command waits five minutes for the answer.
+`bellek login` prints a page address on the server in `BELLEK_URL`, opens it in the browser and waits five minutes at a `Login code: ` prompt; `--no-browser` only prints the address. Log in there, pick a workspace and approve.
 
+- Browser on the same machine: the page hands the key back to the command on `127.0.0.1`, on a port the command picked, five seconds after you approve, or at once with Finish on this computer.
+- Browser on another machine, such as over ssh: open the address there, approve, copy the login code the page shows and paste it at the prompt. The command names the user and workspace of the key and asks `Store it? [y/N]`. A line that is not this login's code prints "Not the code of this login." and the wait goes on. The command reads codes only from a terminal, never from a pipe.
+- Never send the login code to anyone. It is the key sealed for the command that started this login, so whoever started that command gets a key that acts as you.
 - Run it on a machine only you use. Another user of the same machine can see the page address while the browser starts and answer in your place; the last line names the account whose key was stored, so check it.
-- The browser must run on the same machine: the page answers on `127.0.0.1`, on a port the command picked. Over ssh, forward that port or use `BELLEK_TOKEN`.
-- The server makes a new API key and seals it for the waiting command, so the page, the browser history and the address bar never hold the key.
+- The server makes a new API key and seals it for the waiting command, so the page, the browser history and the address bar never hold the key in the clear.
 - The key is stored in `credentials.json` in the `bellek` folder of your config directory, `~/.config/bellek` on Linux and `~/Library/Application Support/bellek` on macOS. The file is readable by you alone and holds one key for each server. `bellek` refuses a file that other users can read or write, or that is a link, and says how to repair it.
-- The key shows on the API keys page under the name you gave it, `bellek login on <hostname>` unless changed, and never expires. Revoke it there or with `bellek logout`.
+- The key is named `bellek login on <hostname>`, or `bellek login` for a hostname the page cannot use, and never expires. Rename or revoke it on the API keys page, or revoke it with `bellek logout`.
 - `BELLEK_TOKEN` wins when both exist. `bellek login` says so when the variable is set.
 
 `bellek logout` revokes the stored key of the server in `BELLEK_URL` and removes it from the file. When the server cannot be reached it still removes the key and names the one to revoke on the API keys page.

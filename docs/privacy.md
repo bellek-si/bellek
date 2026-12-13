@@ -34,7 +34,7 @@ The MCP bridge forwards the tool calls the model makes to `/mcp`, with the argum
 
 `bellek doctor` reads `/v1/health`, `/v1/me` and, for an admin, `/v1/doctor`. `bellek export` reads a project and writes it to your disk. `bellek import` sends the markdown files you name: a Claude Code memory file goes through `internal/redact` as in memory sync, and a plan or Bellek markdown file goes as written. None of them sends anything else.
 
-`bellek login` sends nothing by itself. It opens a page whose address carries, after the `#`, a one time public key, a one time state value, the local port it listens on and this machine's hostname as the suggested key name. A browser never sends that part of an address to a server. When you approve, the page sends the public key, the workspace you picked and the key name you see in the form, and the server answers with the new key sealed for the waiting command. `bellek login` then reads `/v1/me` once to check the key. `bellek logout` calls `DELETE /v1/me/key`.
+`bellek login` sends nothing by itself. It opens a page whose address carries, after the `#`, a one time public key, a one time state value, the local port it listens on and this machine's hostname for the key name. A browser never sends that part of an address to a server. When you approve, the page sends the public key, the workspace you picked and the key name it shows, and the server answers with the new key sealed for the waiting command. The page hands that sealed key to the command on `127.0.0.1`, or shows it as the login code you paste. `bellek login` then reads `/v1/me` once to check the key. `bellek logout` calls `DELETE /v1/me/key`.
 
 ## Who reads it
 
