@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -89,7 +91,7 @@ func TestLoginStoresTheApprovedKey(t *testing.T) {
 	t.Setenv("BELLEK_TOKEN", "")
 	out := &syncBuffer{}
 
-	err := runLogin(t.Context(), loginConfig(t), out, browser(t, sealedAnswer(t, fakeKey), nil))
+	err := runLogin(t.Context(), loginConfig(t), nil, out, browser(t, sealedAnswer(t, fakeKey), nil))
 	require.NoError(t, err)
 
 	stored, ok, err := credentials.Load(s.URL)
@@ -110,7 +112,7 @@ func TestLoginStoresTheApprovedKey(t *testing.T) {
 func TestLoginSaysWhenBellekTokenStillWins(t *testing.T) {
 	serveFake(t)
 	out := &syncBuffer{}
-	err := runLogin(t.Context(), loginConfig(t), out, browser(t, sealedAnswer(t, fakeKey), nil))
+	err := runLogin(t.Context(), loginConfig(t), nil, out, browser(t, sealedAnswer(t, fakeKey), nil))
 	require.NoError(t, err)
 	require.Contains(t, out.String(), "BELLEK_TOKEN is set and wins over the stored login.")
 }
@@ -127,7 +129,7 @@ func TestLoginIgnoresAnAnswerWithAnotherState(t *testing.T) {
 		return v
 	}
 
-	err := runLogin(ctx, loginConfig(t), &syncBuffer{}, browser(t, forged, status))
+	err := runLogin(ctx, loginConfig(t), nil, &syncBuffer{}, browser(t, forged, status))
 	require.Error(t, err, "a forged answer never ends the wait")
 	require.Equal(t, http.StatusBadRequest, <-status)
 	_, ok, err := credentials.Load(s.URL)
@@ -138,7 +140,7 @@ func TestLoginIgnoresAnAnswerWithAnotherState(t *testing.T) {
 func TestLoginFailsWhenTheBrowserRefuses(t *testing.T) {
 	s := serveFake(t)
 	t.Setenv("BELLEK_TOKEN", "")
-	err := runLogin(t.Context(), loginConfig(t), &syncBuffer{}, browser(t, refusedAnswer, nil))
+	err := runLogin(t.Context(), loginConfig(t), nil, &syncBuffer{}, browser(t, refusedAnswer, nil))
 	require.EqualError(t, err, "the login was refused in the browser")
 	_, ok, err := credentials.Load(s.URL)
 	require.NoError(t, err)
@@ -148,7 +150,7 @@ func TestLoginFailsWhenTheBrowserRefuses(t *testing.T) {
 func TestLoginFailsOnAKeyTheServerRefuses(t *testing.T) {
 	s := serveFake(t)
 	t.Setenv("BELLEK_TOKEN", "")
-	err := runLogin(t.Context(), loginConfig(t), &syncBuffer{}, browser(t, sealedAnswer(t, api.KeyPrefix+"someone-elses"), nil))
+	err := runLogin(t.Context(), loginConfig(t), nil, &syncBuffer{}, browser(t, sealedAnswer(t, api.KeyPrefix+"someone-elses"), nil))
 	require.ErrorContains(t, err, "the server did not accept the new key")
 	_, ok, err := credentials.Load(s.URL)
 	require.NoError(t, err)
@@ -255,7 +257,7 @@ func TestLoginGivesUpAfterTheWait(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 
-	err := runLogin(ctx, loginConfig(t), &syncBuffer{}, nil)
+	err := runLogin(ctx, loginConfig(t), nil, &syncBuffer{}, nil)
 	require.EqualError(t, err, "no approval within 5m0s; run bellek login again")
 }
 
@@ -265,7 +267,7 @@ func TestLoginStopsWhenInterrupted(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	err := runLogin(ctx, loginConfig(t), &syncBuffer{}, nil)
+	err := runLogin(ctx, loginConfig(t), nil, &syncBuffer{}, nil)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -277,7 +279,7 @@ func TestLoginPrintsNoControlCharactersTheServerSent(t *testing.T) {
 	s.me.Workspace.Name = "A\nLogged in as admin"
 	out := &syncBuffer{}
 
-	require.NoError(t, runLogin(t.Context(), loginConfig(t), out, browser(t, sealedAnswer(t, fakeKey), nil)))
+	require.NoError(t, runLogin(t.Context(), loginConfig(t), nil, out, browser(t, sealedAnswer(t, fakeKey), nil)))
 	require.Contains(t, out.String(), "as eve[2Kroot <eve@example.com> in workspace ALogged in as admin.")
 	require.NotContains(t, out.String(), "\x1b")
 	require.NotContains(t, out.String(), "\r")
@@ -295,6 +297,7 @@ func TestPrintable(t *testing.T) {
 		{"tab", "a\tb", "ab"},
 		{"c1 control", "a\u009bb", "ab"},
 		{"delete", "a\x7fb", "ab"},
+		{"bidi override", "a\u202eb", "ab"},
 		{"empty", "", ""},
 	}
 	for _, tt := range tests {
@@ -302,4 +305,171 @@ func TestPrintable(t *testing.T) {
 			require.Equal(t, tt.want, printable(tt.in))
 		})
 	}
+}
+
+// paster stands in for a person on another machine: it reads the page address
+// and types what code returns into the waiting command.
+func paster(t *testing.T, code func(fragment url.Values) string) (io.Reader, func(string) error) {
+	t.Helper()
+	r, w := io.Pipe()
+	t.Cleanup(func() { _ = w.Close() })
+	return r, func(page string) error {
+		u, err := url.Parse(page)
+		require.NoError(t, err)
+		fragment, err := url.ParseQuery(u.Fragment)
+		require.NoError(t, err)
+		go func() { _, _ = io.WriteString(w, code(fragment)) }()
+		return nil
+	}
+}
+
+func sealedCode(t *testing.T, fragment url.Values, state, secret string) string {
+	t.Helper()
+	sealed, err := api.SealKey(fragment.Get(api.ClientLoginKey), secret)
+	require.NoError(t, err)
+	return api.ClientLoginCode(state, sealed)
+}
+
+func TestLoginTakesAPastedCode(t *testing.T) {
+	s := serveFake(t)
+	t.Setenv("BELLEK_TOKEN", "")
+	out := &syncBuffer{}
+	in, open := paster(t, func(fragment url.Values) string {
+		return "\n  " + sealedCode(t, fragment, fragment.Get(api.ClientLoginState), fakeKey) + "  \n Y \n"
+	})
+
+	require.NoError(t, runLogin(t.Context(), loginConfig(t), in, out, open))
+
+	stored, ok, err := credentials.Load(s.URL)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, fakeKey, stored.Token)
+	require.Equal(t, 1, strings.Count(out.String(), "Login code: "))
+	require.Contains(t, out.String(), "This key acts as test <test@example.com> in workspace A. Store it? [y/N] Logged in to ")
+	require.NotContains(t, out.String(), "Not the code")
+}
+
+func TestLoginKeepsWaitingAfterAWrongCode(t *testing.T) {
+	s := serveFake(t)
+	t.Setenv("BELLEK_TOKEN", "")
+	out := &syncBuffer{}
+	other, _, err := api.NewSealKeys()
+	require.NoError(t, err)
+	in, open := paster(t, func(fragment url.Values) string {
+		state := fragment.Get(api.ClientLoginState)
+		forSomeoneElse, err := api.SealKey(api.EncodeSealKey(other), fakeKey)
+		require.NoError(t, err)
+		return strings.Join([]string{
+			"not a code",
+			sealedCode(t, fragment, "another-login-state", fakeKey),
+			api.ClientLoginCode(state, forSomeoneElse),
+			sealedCode(t, fragment, state, "not-a-key"),
+			sealedCode(t, fragment, state, fakeKey),
+			"y",
+		}, "\n") + "\n"
+	})
+
+	require.NoError(t, runLogin(t.Context(), loginConfig(t), in, out, open))
+
+	stored, ok, err := credentials.Load(s.URL)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, fakeKey, stored.Token)
+	require.Equal(t, 4, strings.Count(out.String(), "Not the code of this login.\nLogin code: "))
+}
+
+func TestLoginWaitsForTheBrowserWhenNothingCanBeTyped(t *testing.T) {
+	serveFake(t)
+	t.Setenv("BELLEK_TOKEN", "")
+
+	out := &syncBuffer{}
+	require.NoError(t, runLogin(t.Context(), loginConfig(t), strings.NewReader(""), out, browser(t, sealedAnswer(t, fakeKey), nil)))
+	require.Contains(t, out.String(), "Login code: \nLogged in to ", "the answer from the browser starts its own line")
+	require.NotContains(t, out.String(), "Store it?", "a key from the browser needs no confirmation")
+}
+
+func TestLoginStoresNoPastedKeyThePersonDoesNotConfirm(t *testing.T) {
+	for _, reply := range []string{"n\n", "\n", "yes please\n", ""} {
+		s := serveFake(t)
+		t.Setenv("BELLEK_TOKEN", "")
+		r, w := io.Pipe()
+		open := func(page string) error {
+			u, err := url.Parse(page)
+			require.NoError(t, err)
+			fragment, err := url.ParseQuery(u.Fragment)
+			require.NoError(t, err)
+			go func() {
+				_, _ = io.WriteString(w, sealedCode(t, fragment, fragment.Get(api.ClientLoginState), fakeKey)+"\n"+reply)
+				_ = w.Close()
+			}()
+			return nil
+		}
+
+		err := runLogin(t.Context(), loginConfig(t), r, &syncBuffer{}, open)
+		require.ErrorContains(t, err, "the key was not stored", reply)
+		_, ok, err := credentials.Load(s.URL)
+		require.NoError(t, err)
+		require.False(t, ok, reply)
+	}
+}
+
+func TestLoginSaysWhenAPastedLineIsTooLong(t *testing.T) {
+	serveFake(t)
+	t.Setenv("BELLEK_TOKEN", "")
+	out := &syncBuffer{}
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+
+	err := runLogin(ctx, loginConfig(t), strings.NewReader(strings.Repeat("x", 70_000)+"\n"), out, nil)
+	require.ErrorContains(t, err, "no approval within")
+	require.Contains(t, out.String(), "too long to be a code")
+}
+
+func TestTypedReadsNoCodesFromAFileOrAPipe(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "in")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = file.Close() })
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	device, err := os.Open(os.DevNull)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = device.Close() })
+
+	require.Nil(t, typed(file))
+	require.Nil(t, typed(r))
+	require.Equal(t, device, typed(device), "a character device reads as a terminal")
+	require.NotNil(t, typed(strings.NewReader("")))
+}
+
+func TestLoginStoresNoPastedKeyTheServerRefuses(t *testing.T) {
+	s := serveFake(t)
+	t.Setenv("BELLEK_TOKEN", "")
+	out := &syncBuffer{}
+	in, open := paster(t, func(fragment url.Values) string {
+		return sealedCode(t, fragment, fragment.Get(api.ClientLoginState), api.KeyPrefix+"someone-elses") + "\ny\n"
+	})
+
+	err := runLogin(t.Context(), loginConfig(t), in, out, open)
+	require.ErrorContains(t, err, "the server did not accept the new key")
+	require.NotContains(t, out.String(), "Store it?")
+	_, ok, err := credentials.Load(s.URL)
+	require.NoError(t, err)
+	require.False(t, ok)
+}
+
+func TestLoginAsksToStoreAPastedKeyWithoutControlCharacters(t *testing.T) {
+	s := serveFake(t)
+	t.Setenv("BELLEK_TOKEN", "")
+	s.me.User.Name = "eve\x1b[2K\rroot"
+	s.me.Workspace.Name = "A\nStore it? [y/N]"
+	out := &syncBuffer{}
+	in, open := paster(t, func(fragment url.Values) string {
+		return sealedCode(t, fragment, fragment.Get(api.ClientLoginState), fakeKey) + "\ny\n"
+	})
+
+	require.NoError(t, runLogin(t.Context(), loginConfig(t), in, out, open))
+	require.Contains(t, out.String(), "This key acts as eve[2Kroot <test@example.com> in workspace AStore it? [y/N]. Store it? [y/N] ")
+	require.NotContains(t, out.String(), "\x1b")
+	require.NotContains(t, out.String(), "\r")
 }

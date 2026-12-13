@@ -25,6 +25,8 @@ const (
 	ClientLoginError  = "error"
 
 	ClientLoginDenied = "denied"
+
+	clientLoginCodeSeparator = "."
 )
 
 const sealKeyBytes = 32
@@ -63,4 +65,15 @@ func OpenKey(sealed string, public, private *[sealKeyBytes]byte) (string, error)
 		return "", errSealed
 	}
 	return string(secret), nil
+}
+
+// ClientLoginCode is what the approval page shows for a person to paste into
+// the waiting bellek login when the browser cannot reach its loopback address.
+func ClientLoginCode(state, sealed string) string {
+	return state + clientLoginCodeSeparator + sealed
+}
+
+func SplitClientLoginCode(code string) (state, sealed string, ok bool) {
+	state, sealed, ok = strings.Cut(strings.TrimSpace(code), clientLoginCodeSeparator)
+	return state, sealed, ok && state != "" && sealed != ""
 }

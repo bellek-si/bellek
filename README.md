@@ -45,9 +45,9 @@ Keep the folder on your `PATH`: the hooks and the MCP server call `bellek` by na
 bellek login
 ```
 
-It opens a page at [bellek.si](https://bellek.si) where you pick a workspace and approve. The command then stores an API key for this machine in `credentials.json` in your config folder, readable by you alone. `bellek logout` revokes the key and removes it. See [configuration.md](docs/configuration.md#login).
+It opens a page at [bellek.si](https://bellek.si) where you pick a workspace and approve. With the browser on another machine, paste the login code the page shows at the `Login code: ` prompt. The command then stores an API key for this machine in `credentials.json` in your config folder, readable by you alone. `bellek logout` revokes the key and removes it. See [configuration.md](docs/configuration.md#login).
 
-On a machine without a browser, in CI or for a repository that works in another workspace, use a key instead. Create it on the API keys page under Settings. The page shows the key once, inside a block to paste into the `env` of `~/.claude/settings.json`:
+In CI or for a repository that works in another workspace, use a key instead. Create it on the API keys page under Settings. The page shows the key once, inside a block to paste into the `env` of `~/.claude/settings.json`:
 
 ```json
 {

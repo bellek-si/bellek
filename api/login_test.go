@@ -44,3 +44,15 @@ func TestOpenKeyRefusesWhatIsNotAKey(t *testing.T) {
 	_, err = OpenKey(sealed, pub, priv)
 	require.Error(t, err)
 }
+
+func TestClientLoginCodeRoundTrip(t *testing.T) {
+	state, sealed, ok := SplitClientLoginCode("  " + ClientLoginCode("state-1", "sealed_2") + "\n")
+	require.True(t, ok)
+	require.Equal(t, "state-1", state)
+	require.Equal(t, "sealed_2", sealed)
+
+	for _, bad := range []string{"", "nodot", ".sealed", "state.", "."} {
+		_, _, ok := SplitClientLoginCode(bad)
+		require.False(t, ok, bad)
+	}
+}

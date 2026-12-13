@@ -34,8 +34,8 @@ var doctorCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "key: %s (%s%s)\nuser: %s <%s>\nworkspace: %s (%s)\n", me.Key.Name, api.KeyPrefix, me.Key.Prefix,
-			me.User.Name, me.User.Email, me.Workspace.Name, me.Workspace.Kind)
+		fmt.Fprintf(out, "key: %s (%s%s)\nuser: %s <%s>\nworkspace: %s (%s)\n", printable(me.Key.Name), api.KeyPrefix, me.Key.Prefix,
+			printable(me.User.Name), printable(me.User.Email), printable(me.Workspace.Name), me.Workspace.Kind)
 		problems := tooOld
 		if me.Workspace.Role == api.RoleAdmin {
 			rep, err := c.Doctor(cmd.Context())

@@ -166,6 +166,24 @@ func TestDoctorCommandNamesTheKeyItsUserAndItsWorkspace(t *testing.T) {
 	require.Contains(t, out, "nodes: 0, edges: 0, events: 0\n", "an admin reads the counts")
 }
 
+func TestDoctorCommandPrintsNoControlCharactersTheServerSent(t *testing.T) {
+	setConfigEnv(t)
+	s := serveFake(t)
+	s.me.Key.Name = "lap\x1b[2Jtop"
+	s.me.User.Name = "eve\rroot"
+	s.me.User.Email = "eve@example.com\a"
+	s.me.Workspace.Name = "A\nserver: ok"
+
+	out, err := run(t, "doctor")
+	require.NoError(t, err)
+	require.Contains(t, out, "key: lap[2Jtop (bk_")
+	require.Contains(t, out, "user: everoot <eve@example.com>\n")
+	require.Contains(t, out, "workspace: Aserver: ok (organization)\n")
+	require.NotContains(t, out, "\x1b")
+	require.NotContains(t, out, "\r")
+	require.NotContains(t, out, "\a")
+}
+
 func asMember(s *fakeServer) {
 	s.me = api.Me{
 		Key:       api.Key{Prefix: "b0b1aptp", Name: "bob laptop"},
