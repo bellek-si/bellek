@@ -45,19 +45,7 @@ Keep the folder on your `PATH`: the hooks and the MCP server call `bellek` by na
 bellek login
 ```
 
-It opens a page at [bellek.si](https://bellek.si) where you pick a workspace and approve. With the browser on another machine, paste the login code the page shows at the `Login code: ` prompt. The command then stores an API key for this machine in `credentials.json` in your config folder, readable by you alone. `bellek logout` revokes the key and removes it. See [configuration.md](docs/configuration.md#login).
-
-In CI or for a repository that works in another workspace, use a key instead. Create it on the API keys page under Settings. The page shows the key once, inside a block to paste into the `env` of `~/.claude/settings.json`:
-
-```json
-{
-  "env": {
-    "BELLEK_TOKEN": "bk_..."
-  }
-}
-```
-
-The file now holds your key, so keep it readable by you alone: `chmod 600 ~/.claude/settings.json`. A key belongs to you in one workspace, and `BELLEK_TOKEN` wins over the stored login. For a repository that works in another workspace, put that workspace's key in the repository's untracked `.claude/settings.local.json`.
+Pick a workspace in the browser and approve. `bellek logout` undoes it.
 
 ### 3. Install the plugin
 
@@ -73,6 +61,20 @@ bellek doctor
 ```
 
 It names the key, its user and its workspace, and the client and server versions.
+
+## API keys
+
+`bellek login` stores a key for you, see [configuration.md](docs/configuration.md#login). In CI, in a script or for a repository that works in another workspace, set a key yourself. Create it on the API keys page at [bellek.si](https://bellek.si). The page shows the key once, inside a block to paste into the `env` of `~/.claude/settings.json`:
+
+```json
+{
+  "env": {
+    "BELLEK_TOKEN": "bk_..."
+  }
+}
+```
+
+The file now holds your key, so keep it readable by you alone: `chmod 600 ~/.claude/settings.json`. A key belongs to you in one workspace, and `BELLEK_TOKEN` wins over the stored login. For a repository that works in another workspace, put that workspace's key in the repository's untracked `.claude/settings.local.json`.
 
 ## Upgrade
 
