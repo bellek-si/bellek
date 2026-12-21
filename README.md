@@ -110,7 +110,7 @@ omp plugin marketplace update bellek
 omp plugin upgrade bellek@bellek
 ```
 
-Restart the agent so running sessions pick up the new hooks. From v0.12.0 `bellek` refuses the hooks of an older plugin, which do not name the agent, and says so on stderr: upgrade the plugin too, and add `--harness claudeCode` to hooks you keep in a settings file. A v0.12.0 plugin with an older `bellek` fails with `unknown flag: --harness`: upgrade `bellek`. Nothing is recorded until both are v0.12.0 and the agent is restarted. Your API key and settings stay as they are. To check the result:
+Restart the agent so running sessions pick up the new hooks. From v0.12.0 `bellek` refuses the hooks of an older plugin, which do not name the agent, and says so on stderr: upgrade the plugin too, and add `--harness claudeCode` to hooks you keep in a settings file. A v0.12.0 plugin with an older `bellek` fails with `unknown flag: --harness`: upgrade `bellek`. With either mismatch the hooks record nothing until both are v0.12.0 or later and the agent is restarted. Your API key and settings stay as they are. To check the result:
 
 ```bash
 bellek version
