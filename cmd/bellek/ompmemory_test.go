@@ -77,6 +77,43 @@ func TestOmpLessonDroppedByTheCapStays(t *testing.T) {
 	notes := sync("- newest\n" + strings.Join(lines[:ompLessonCap-1], "\n"))
 	require.Len(t, notes, 1)
 	require.Equal(t, "newest", notes[0].Title)
+
+	gone := sync("- newest\n" + strings.Join(lines[:ompLessonCap-2], "\n"))
+	require.Len(t, gone, 1, "the lesson the cap dropped before is not retired")
+	require.Equal(t, fmt.Sprintf("lesson %d", ompLessonCap-2), gone[0].Title)
+}
+
+func TestOmpPrivateBlockHidesEveryLessonInIt(t *testing.T) {
+	_, _, sync := newOmpMemory(t, "learned.md")
+	notes := sync("- open\n<private>\n- hidden one\n- hidden two\n</private>\n- also open\n<private>\n- hidden three\n")
+	require.Len(t, notes, 2)
+	require.Equal(t, "open", notes[0].Title)
+	require.Equal(t, "also open", notes[1].Title)
+}
+
+func TestOmpFileWithoutLessonsRetiresNone(t *testing.T) {
+	_, _, sync := newOmpMemory(t, "learned.md")
+	require.Len(t, sync("- one\n- two\n"), 2)
+	require.Empty(t, sync(""))
+	require.Len(t, sync("- two\n"), 1, "the next lesson list still retires the missing one")
+}
+
+func TestOmpSyncReadsOnlyMemoryFiles(t *testing.T) {
+	f, in := newOmpFixture(t)
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+		return path
+	}
+	other := write("report.md", "- not a memory")
+	link := filepath.Join(dir, "learned.md")
+	require.NoError(t, os.Symlink(other, link))
+	in.MemoryFiles = []string{other, link, dir, write("style.md", strings.Repeat("x ", ompFileMaxBytes)), write("product.md", "sells widgets")}
+
+	notes := f.sync(t, in)
+	require.Len(t, notes, 1, "a refused file does not stop the rest")
+	require.Equal(t, "Omp memory: product", notes[0].Title)
 }
 
 func TestOmpDocumentIsOneNotePerCheckout(t *testing.T) {

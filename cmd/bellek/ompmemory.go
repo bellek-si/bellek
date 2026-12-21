@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,9 +22,12 @@ const (
 	ompLesson      = "lesson"
 	// Omp drops the oldest lesson once the file holds this many.
 	ompLessonCap    = 100
+	ompFileMaxBytes = 1 << 20
 	ompTitleMaxLen  = 200
 	ompMemoryPrefix = "omp-"
 )
+
+var ompDocuments = []string{"architecture.md", "product.md", "style.md"}
 
 // ompMemory is one memory a retain or learn call stored outside a file.
 type ompMemory struct {
@@ -86,12 +90,23 @@ func ompMemoryNote(id uuid.UUID, m ompMemory) (api.NoteInput, bool) {
 }
 
 func (r *hookRunner) syncOmpFile(ctx context.Context, id uuid.UUID, path string) error {
+	lessons := filepath.Base(path) == ompLessonsFile
+	if !lessons && !slices.Contains(ompDocuments, filepath.Base(path)) {
+		return errors.New("not a memory file of Omp")
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > ompFileMaxBytes {
+		return errors.New("not a regular file of at most 1 MiB")
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	marker := r.state.LoadMarker(path)
-	if filepath.Base(path) == ompLessonsFile {
+	if lessons {
 		err = r.syncOmpLessons(ctx, id, marker, string(raw))
 	} else {
 		err = r.syncOmpDocument(ctx, id, marker, path, string(raw))
@@ -102,7 +117,8 @@ func (r *hookRunner) syncOmpFile(ctx context.Context, id uuid.UUID, path string)
 func (r *hookRunner) syncOmpLessons(ctx context.Context, id uuid.UUID, marker map[string]markerEntry, text string) error {
 	seen := map[string]bool{}
 	lessons := 0
-	for line := range strings.Lines(text) {
+	// The whole file is redacted before the split, because a private block can span lines.
+	for line := range strings.Lines(redact.Text(text, 0)) {
 		content, ok := strings.CutPrefix(strings.TrimSpace(line), "- ")
 		if !ok {
 			continue
@@ -125,12 +141,17 @@ func (r *hookRunner) syncOmpLessons(ctx context.Context, id uuid.UUID, marker ma
 		}
 		marker[note.Key] = markerEntry{Description: note.Title, Type: ompLesson}
 	}
-	// A full file drops its oldest lesson by itself, so there a missing one is still true.
-	if lessons >= ompLessonCap {
+	// A file with no lessons may be one Omp is still writing.
+	if lessons == 0 {
 		return nil
 	}
 	for key, e := range marker {
 		if seen[key] {
+			continue
+		}
+		// A full file drops its oldest lesson by itself, so there a missing one is still true.
+		if lessons >= ompLessonCap {
+			delete(marker, key)
 			continue
 		}
 		note := ompNote(id, key, e.Description, e.Type, "Removed from Omp memory on "+r.state.now().UTC().Format(time.DateOnly)+".")

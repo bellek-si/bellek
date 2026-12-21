@@ -47,13 +47,15 @@ Bellek copies what Omp remembers, one way. It never writes Omp's memory. What is
 |---|---|---|
 | `local` | each lesson in `learned.md` | at session start and after each `learn` |
 | `sharpshooter` | `architecture.md`, `product.md` and `style.md` of the folder | at session start |
-| `mnemopi`, `hindsight` | what the model passes to `learn` and `retain` | when the call succeeds |
+| `mnemopi`, `hindsight` and any backend not listed here | what the model passes to `learn` and `retain` | when the call succeeds |
 | `off` | nothing | |
 
 - Each memory is a note with the tag `memory`, the prop `source: ompMemory`, and the tag `lesson` or the name of the file. It is redacted like every capture, and starts private to you and the admins above you.
 - A lesson is one note, whose key comes from its text, so the same lesson learned twice is one note. With `mnemopi` and `hindsight`, a call with `scope` `global` goes to your `global` scope. Everything else goes to the project; the `local` backend has no global scope.
-- A lesson you delete from `learned.md` gets a version tagged `removed`. Omp itself drops the oldest lesson once the file holds 100, so from a full file nothing is marked removed. A deleted file marks nothing removed either.
+- A lesson you delete from `learned.md` gets a version tagged `removed`. Omp itself drops the oldest lesson once the file holds 100, so from a full file nothing is marked removed. A deleted file, or one with no lessons left, marks nothing removed either.
 - Each checkout has its own `sharpshooter` files, so each has its own notes.
+- Text between `<private>` and `</private>` in a memory file, and in a call to `retain`, is not sent. With the `local` backend the marker does not work in a call to `learn`: Omp removes the angle brackets before it writes the lesson, so the text is sent.
+- The hook reads only the four files named in the table, of at most 1 MiB each, and follows no symbolic link.
 - Never sent: `MEMORY.md`, `memory_summary.md`, the skills Omp writes, what a backend keeps by itself from a conversation, and what `mnemopi` or `hindsight` held before.
 
 Take `memory` out of `BELLEK_CAPTURE` to turn it off.
