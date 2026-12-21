@@ -152,6 +152,13 @@ func TestConnectFailsWhenTheServerRejectsTheToken(t *testing.T) {
 	require.Equal(t, "Bearer secret-token", <-seen, "the bridge sends the bearer token")
 }
 
+// The tests commit, and a global config that signs commits would ask the developer for a passphrase.
+func TestMain(m *testing.M) {
+	_ = os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	_ = os.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	os.Exit(m.Run())
+}
+
 func TestLocalsFromReadsTheGitRepository(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
