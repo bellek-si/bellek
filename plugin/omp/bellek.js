@@ -14,8 +14,7 @@ const folderOf = (ctx) => ctx.sessionManager.getSessionFile?.()?.replace(/\.json
 
 function mainOf(ctx) {
   const file = folderOf(ctx)
-  for (const [folder, id] of mains) if (file?.startsWith(`${folder}/`)) return id
-  return undefined
+  return [...mains].find(([folder]) => file?.startsWith(`${folder}/`))?.[1]
 }
 
 function textOf(message) {
@@ -98,9 +97,8 @@ export default function bellek(pi) {
   }
 
   // An error in a tool_call handler blocks the tool, and Bellek must never stop the work.
-  const on = (event, main, handler) =>
+  const on = (event, handler) =>
     pi.on(event, async (payload, ctx) => {
-      if (main && ctx.agent.kind !== 'main') return undefined
       try {
         return await handler(payload, ctx)
       } catch (error) {
@@ -109,28 +107,30 @@ export default function bellek(pi) {
       }
     })
 
-  on('session_start', true, (_, ctx) => {
+  const onMain = (event, handler) => on(event, (payload, ctx) => (ctx.agent.kind === 'main' ? handler(payload, ctx) : undefined))
+
+  onMain('session_start', (_, ctx) => {
     const resumed = ctx.sessionManager.getBranch().some((entry) => entry.type === 'message')
     start(ctx, resumed ? 'resume' : 'startup')
   })
-  on('session_switch', true, (event, ctx) => start(ctx, event.reason === 'new' ? 'startup' : event.reason))
-  on('session_branch', true, (_, ctx) => start(ctx, 'fork'))
-  on('session_clear', true, (_, ctx) => start(ctx, 'clear'))
+  onMain('session_switch', (event, ctx) => start(ctx, event.reason === 'new' ? 'startup' : event.reason))
+  onMain('session_branch', (_, ctx) => start(ctx, 'fork'))
+  onMain('session_clear', (_, ctx) => start(ctx, 'clear'))
 
-  on('auto_compaction_start', true, () => {
+  onMain('auto_compaction_start', () => {
     compactTrigger = 'auto'
   })
-  on('auto_compaction_end', true, () => {
+  onMain('auto_compaction_end', () => {
     compactTrigger = 'manual'
   })
-  on('session_before_compact', true, async (_, ctx) => {
+  onMain('session_before_compact', async (_, ctx) => {
     await ready
     await hook('pre-compact', ctx, { trigger: compactTrigger })
   })
-  on('session_compact', true, (_, ctx) => start(ctx, 'compact'))
+  onMain('session_compact', (_, ctx) => start(ctx, 'compact'))
 
   // Omp may prepare one prompt more than once. Only the first is recorded, the rest get its answer.
-  on('before_agent_start', true, async (event, ctx) => {
+  onMain('before_agent_start', async (event, ctx) => {
     if (event.reason === 'revive') return undefined
     if (answered?.prompt === event.prompt) return answered.result
     await ready
@@ -145,14 +145,14 @@ export default function bellek(pi) {
     answered = { prompt: event.prompt, result }
     return result
   })
-  on('turn_start', true, () => {
+  onMain('turn_start', () => {
     answered = undefined
   })
 
   const caller = (ctx) => (ctx.agent.kind === 'main' ? { session_id: id } : { session_id: mainOf(ctx), agent_id: ctx.agent.id, cwd: ctx.cwd })
   const callId = (event) => event.toolCallId.replace(/[^\w-]/g, '_').slice(-100)
 
-  on('tool_call', false, async (event, ctx) => {
+  on('tool_call', async (event, ctx) => {
     const who = caller(ctx)
     if (!who.session_id || (who.agent_id && event.toolName !== SHELL)) return undefined
     await ready
@@ -164,11 +164,10 @@ export default function bellek(pi) {
 
   // The text goes in the tool's result, not in additionalContext, because it quotes what other
   // people wrote in Bellek and Omp gives additionalContext the weight of its own instructions.
-  on('tool_result', false, async (event, ctx) => {
+  on('tool_result', async (event, ctx) => {
     const who = caller(ctx)
     await ready
-    const texts = []
-    if (!who.agent_id) texts.push(take())
+    const texts = who.agent_id ? [] : [take()]
     if (who.session_id && (event.toolName === SHELL || EDITS.has(event.toolName))) {
       const paths = event.toolName === SHELL ? [] : editedPaths(event, ctx.cwd)
       const answer = await hook('tool-use', ctx, { ...who, tool_name: event.toolName, tool_use_id: callId(event), tool_input: { paths } })
@@ -178,16 +177,17 @@ export default function bellek(pi) {
     return text ? { content: [...event.content, { type: 'text', text }] } : undefined
   })
 
-  on('session_stop', true, async (event, ctx) => {
+  onMain('session_stop', async (event, ctx) => {
     await ready
     const answer = await hook('stop', ctx, { last_assistant_message: textOf(event.last_assistant_message), stop_hook_active: event.stop_hook_active })
     refusal = answer.decision === 'block' ? answer.reason : undefined
     return refusal ? { decision: 'block', reason: refusal } : undefined
   })
 
-  on('session_shutdown', true, async (_, ctx) => {
+  onMain('session_shutdown', async (_, ctx) => {
     const folder = folderOf(ctx)
     if (folder) mains.delete(folder)
+    await ready
     await hook('session-end', ctx, { reason: 'exit' }, SHUTDOWN_TIMEOUT)
   })
 }

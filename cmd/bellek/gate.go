@@ -41,10 +41,7 @@ func (r *hookRunner) saveRecall(event, harnessID string, m recallMarker) bool {
 // for a call that failed, and a failing server must not hold the session.
 func (r *hookRunner) gateTool(in hookInput) (bool, error) {
 	m, gated := r.gated(in)
-	if !gated || slices.Contains(r.harness.openTools, in.ToolName) {
-		return false, nil
-	}
-	if r.harness.runsBellek(in) {
+	if !gated || slices.Contains(r.harness.openTools, in.ToolName) || r.harness.runsBellek(in) {
 		return false, nil
 	}
 	if tool, ok := r.harness.bellekTool(in.ToolName); ok {
