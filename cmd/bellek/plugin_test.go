@@ -58,6 +58,14 @@ func TestPluginHooksMatchTheSettingsExample(t *testing.T) {
 	}
 }
 
+func TestHooksDocShowsTheSettingsExample(t *testing.T) {
+	example, err := os.ReadFile(filepath.Join(repoRoot, "hooks", "claude-code", "settings.example.json"))
+	require.NoError(t, err)
+	doc, err := os.ReadFile(filepath.Join(repoRoot, "docs", "hooks.md"))
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "```json\n"+string(example)+"```", "docs/hooks.md shows the block users copy")
+}
+
 func TestPluginManifestAndServer(t *testing.T) {
 	var manifest struct {
 		Name        string `json:"name"`
