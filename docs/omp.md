@@ -30,7 +30,7 @@ Omp has no hook settings file. `plugin/package.json` names an extension, `plugin
 | `session_before_compact` | `pre-compact` |
 | `session_shutdown` | `session-end` |
 
-- The briefing and the context line reach the model with your prompt, as a message the terminal does not show. After a compaction in the middle of a turn, the briefing comes with the next tool result.
+- The briefing and the context line reach the model with your prompt, as a message the terminal does not show and the model reads as user text. After a compaction in the middle of a turn, the briefing comes with the next tool result.
 - Omp offers MCP tools as commands inside `bash`, such as `mcp__bellek_bellek_memory_search --q auth`. The gate lets a command line that starts with a Bellek tool run, and opens when the tool itself is called.
 - A subagent starts no session. Its edits are recorded under the session of its main agent.
 - The session name is the one Omp shows. The transcript is not read.
@@ -51,7 +51,7 @@ Bellek copies what Omp remembers, one way. It never writes Omp's memory. What is
 | `off` | nothing | |
 
 - Each memory is a note with the tag `memory`, the prop `source: ompMemory`, and the tag `lesson` or the name of the file. It is redacted like every capture, and starts private to you and the admins above you.
-- A lesson is one note, whose key comes from its text, so the same lesson learned twice is one note. A `learn` or `retain` call with `scope` `global` goes to your `global` scope, everything else to the project.
+- A lesson is one note, whose key comes from its text, so the same lesson learned twice is one note. With `mnemopi` and `hindsight`, a call with `scope` `global` goes to your `global` scope. Everything else goes to the project; the `local` backend has no global scope.
 - A lesson you delete from `learned.md` gets a version tagged `removed`. Omp itself drops the oldest lesson once the file holds 100, so from a full file nothing is marked removed. A deleted file marks nothing removed either.
 - Each checkout has its own `sharpshooter` files, so each has its own notes.
 - Never sent: `MEMORY.md`, `memory_summary.md`, the skills Omp writes, what a backend keeps by itself from a conversation, and what `mnemopi` or `hindsight` held before.

@@ -34,7 +34,7 @@ function editedPaths(event, cwd) {
   return paths.filter((path) => typeof path === 'string' && !path.includes('://')).map((path) => resolve(cwd, path))
 }
 
-// Omp's own helpers find its memory, so a version without them syncs none.
+// Omp's own helpers find its memory, so a version without them syncs no file.
 async function memoryOf(cwd, settings) {
   try {
     const [{ lookup }, { getMemoryRoot }, { getAgentDir, getMemoriesDir }] = await Promise.all([
@@ -211,10 +211,9 @@ export default function bellek(pi) {
       texts.push(context(answer))
     }
     if (who.session_id && MEMORY.has(event.toolName) && !event.isError) {
-      const { backend } = await memoryOf(ctx.cwd, pi.pi.settings)
+      const { backend, files } = await memoryOf(ctx.cwd, pi.pi.settings)
       const { memory: content, context, scope, items = [{ content, context, scope }] } = event.input
-      if (backend === 'local') await syncFiles(ctx, who)
-      else await hook('memory', ctx, { ...who, memories: items })
+      await hook('memory', ctx, { ...who, ...(backend === 'local' ? { memory_files: files } : { memories: items }) })
     }
     const text = texts.filter(Boolean).join('\n\n')
     return text ? { content: [...event.content, { type: 'text', text }] } : undefined

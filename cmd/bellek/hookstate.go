@@ -247,9 +247,13 @@ type markerEntry struct {
 	Scope string `json:"scope,omitempty"`
 }
 
+func shortHash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:8])
+}
+
 func (s *hookState) markerPath(dir string) string {
-	sum := sha256.Sum256([]byte(filepath.Clean(dir)))
-	return filepath.Join(s.memory(), hex.EncodeToString(sum[:8])+".json")
+	return filepath.Join(s.memory(), shortHash(filepath.Clean(dir))+".json")
 }
 
 func (s *hookState) LoadMarker(dir string) map[string]markerEntry {

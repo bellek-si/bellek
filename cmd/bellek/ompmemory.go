@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -85,11 +83,6 @@ func ompMemoryNote(id uuid.UUID, m ompMemory) (api.NoteInput, bool) {
 		n.ProjectKey = api.GlobalProjectKey
 	}
 	return n, true
-}
-
-func shortHash(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:8])
 }
 
 func (r *hookRunner) syncOmpFile(ctx context.Context, id uuid.UUID, path string) error {
