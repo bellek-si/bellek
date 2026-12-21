@@ -129,7 +129,7 @@ var hookCmd = &cobra.Command{
 
 // hookBudget gives session start more time because its first call to a
 // remote server pays a full TLS handshake, which alone can take half a second,
-// and memory more because it may send many notes while nothing waits for it.
+// and memory more because it may send many notes.
 func hookBudget(event string) time.Duration {
 	if event == "session-start" || event == "memory" {
 		return startTimeout

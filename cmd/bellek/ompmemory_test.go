@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -65,6 +66,7 @@ func TestOmpLessonRemovedByHandIsRetired(t *testing.T) {
 
 	require.NoError(t, os.Remove(in.MemoryFiles[0]))
 	require.Empty(t, f.sync(t, in), "a file that is gone says nothing about its lessons")
+	require.Empty(t, f.logs, "Omp writes the file with the first lesson, so a missing one is no error")
 }
 
 func TestOmpLessonDroppedByTheCapStays(t *testing.T) {
@@ -89,6 +91,22 @@ func TestOmpPrivateBlockHidesEveryLessonInIt(t *testing.T) {
 	require.Len(t, notes, 2)
 	require.Equal(t, "open", notes[0].Title)
 	require.Equal(t, "also open", notes[1].Title)
+}
+
+func TestOmpLessonHiddenByRedactionIsNotRetired(t *testing.T) {
+	for name, hides := range map[string]string{
+		"a key header":           "- never paste -----BEGIN PRIVATE KEY----- in a note\n",
+		"an open private marker": "- three\n<private>\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, sync := newOmpMemory(t, "learned.md")
+			require.Len(t, sync("- one\n- two\n"), 2)
+			for _, note := range sync(hides + "- one\n- two\n") {
+				require.NotContains(t, note.Tags, api.TagRemoved)
+			}
+			require.Len(t, sync("- two\n"), 2, "a lesson that is gone is still retired")
+		})
+	}
 }
 
 func TestOmpFileWithoutLessonsRetiresNone(t *testing.T) {
@@ -160,6 +178,36 @@ func TestOmpStoredMemories(t *testing.T) {
 	require.Equal(t, notes[0].Key, f.sync(t, in)[0].Key, "the same memory stored twice is one note")
 }
 
+func TestOmpStoredMemoryIsRedactedAndFitsTheServer(t *testing.T) {
+	f, in := newOmpFixture(t)
+	in.Memories = []ompMemory{
+		{Content: "Staging uses password=hunter2hunter2", Context: "seen in token=sk-ant-api03-abcdefghijklmnopqrstuvwxyz"},
+		{Content: strings.Repeat("long ", api.MaxBodyBytes/5), Context: strings.Repeat("why ", api.MaxBodyBytes/4)},
+	}
+	notes := f.sync(t, in)
+	require.Len(t, notes, 2)
+	require.NotContains(t, notes[0].Title+notes[0].Body, "hunter2")
+	require.Contains(t, notes[0].Body, "\n\nContext: seen in ")
+	require.NotContains(t, notes[0].Body, "sk-ant")
+	require.LessOrEqual(t, len(notes[1].Body), api.MaxBodyBytes)
+	require.Contains(t, notes[1].Body, "\n\nContext: why ")
+}
+
+func TestOmpMemoryReadsWhatTheExtensionSends(t *testing.T) {
+	f, in := newOmpFixture(t)
+	path := filepath.Join(t.TempDir(), "learned.md")
+	require.NoError(t, os.WriteFile(path, []byte("- from the file\n"), 0o600))
+	raw := fmt.Sprintf(`{"session_id":%q,"cwd":%q,"memories":[{"content":"from the call","context":"why","scope":"global"}],"memory_files":[%q]}`, in.SessionID, in.Cwd, path)
+	var sent hookInput
+	require.NoError(t, json.Unmarshal([]byte(raw), &sent))
+
+	notes := f.sync(t, sent)
+	require.Len(t, notes, 2)
+	require.Equal(t, "from the call\n\nContext: why", notes[0].Body)
+	require.Equal(t, api.GlobalProjectKey, notes[0].ProjectKey)
+	require.Equal(t, "from the file", notes[1].Body)
+}
+
 func TestOmpMemoryIsKeptWhenTheServerIsAway(t *testing.T) {
 	f, in, sync := newOmpMemory(t, "learned.md")
 	f.api.failNotes = 1
@@ -171,6 +219,28 @@ func TestOmpMemoryIsKeptWhenTheServerIsAway(t *testing.T) {
 	require.Empty(t, f.sync(t, in))
 	in.Memories = nil
 	require.Len(t, f.sync(t, in), 1, "a memory with no file waits in the spool")
+}
+
+func TestOmpSyncCutShortGoesOnWhereItStopped(t *testing.T) {
+	f, in, sync := newOmpMemory(t, "learned.md")
+	two, _ := ompMemoryNote(f.session(t, in.SessionID).ID, ompMemory{Content: "two"})
+	f.api.refused[two.Key] = errUnreachable
+	require.Len(t, sync("- one\n- two\n"), 1)
+	delete(f.api.refused, two.Key)
+	rest := f.sync(t, in)
+	require.Len(t, rest, 1, "a lesson that arrived is not sent again")
+	require.Equal(t, "two", rest[0].Title)
+
+	f.api.failNotes = 1
+	require.Empty(t, sync("- one\n"))
+	gone := f.sync(t, in)
+	require.Len(t, gone, 1, "a removal that failed is sent by the next sync")
+	require.Contains(t, gone[0].Tags, api.TagRemoved)
+
+	f, in, sync = newOmpMemory(t, "style.md")
+	f.api.failNotes = 1
+	require.Empty(t, sync("tabs"))
+	require.Len(t, f.sync(t, in), 1, "a document that failed is sent by the next sync")
 }
 
 func TestOmpMemoryRefusedByTheServerDoesNotStopTheRest(t *testing.T) {

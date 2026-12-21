@@ -361,6 +361,30 @@ test('the lessons file is synced at the start and after a lesson', async () => {
   assert.deepEqual(memories().map((input) => input.memory_files), [[file], [file]])
 })
 
+test('the lessons are synced under the new session once it has started, and not after a clear', async () => {
+  globalThis.agentDir = dir
+  const s = session({ backend: 'local' })
+  await s.emit('session_start')
+  await until(() => memories().length === 1)
+  s.become('main-2')
+  await s.emit('session_switch', { reason: 'new' })
+  await until(() => memories().length === 2)
+  await s.emit('session_clear')
+  await s.emit('session_shutdown')
+  assert.deepEqual(
+    calls().map(({ event, input }) => [event, input.session_id]),
+    [
+      ['session-start', 'main-1'],
+      ['memory', 'main-1'],
+      ['session-end', 'main-1'],
+      ['session-start', 'main-2'],
+      ['memory', 'main-2'],
+      ['session-start', 'main-2'],
+      ['session-end', 'main-2'],
+    ],
+  )
+})
+
 test('the sharpshooter files of the folder are synced at the start', async () => {
   globalThis.agentDir = dir
   globalThis.Bun = { hash: (path) => BigInt(path.length) }

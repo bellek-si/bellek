@@ -114,16 +114,22 @@ func (r *hookRunner) syncOmpFile(ctx context.Context, id uuid.UUID, path string)
 	return errors.Join(err, r.state.SaveMarker(path, marker))
 }
 
+func ompLessons(text string) []string {
+	var out []string
+	for line := range strings.Lines(text) {
+		if lesson, ok := strings.CutPrefix(strings.TrimSpace(line), "- "); ok {
+			out = append(out, lesson)
+		}
+	}
+	return out
+}
+
 func (r *hookRunner) syncOmpLessons(ctx context.Context, id uuid.UUID, marker map[string]markerEntry, text string) error {
 	seen := map[string]bool{}
-	lessons := 0
+	written := len(ompLessons(text))
 	// The whole file is redacted before the split, because a private block can span lines.
-	for line := range strings.Lines(redact.Text(text, 0)) {
-		content, ok := strings.CutPrefix(strings.TrimSpace(line), "- ")
-		if !ok {
-			continue
-		}
-		lessons++
+	lessons := ompLessons(redact.Text(text, 0))
+	for _, content := range lessons {
 		m := ompMemory{Content: content}
 		if parts := ompLessonContext.FindStringSubmatch(content); parts != nil {
 			m.Content, m.Context = parts[1], parts[2]
@@ -141,8 +147,8 @@ func (r *hookRunner) syncOmpLessons(ctx context.Context, id uuid.UUID, marker ma
 		}
 		marker[note.Key] = markerEntry{Description: note.Title, Type: ompLesson}
 	}
-	// A file with no lessons may be one Omp is still writing.
-	if lessons == 0 {
+	// Omp may still be writing a file with no lessons, and a lesson that redaction hid is not removed.
+	if written == 0 || len(lessons) < written {
 		return nil
 	}
 	for key, e := range marker {
@@ -150,7 +156,7 @@ func (r *hookRunner) syncOmpLessons(ctx context.Context, id uuid.UUID, marker ma
 			continue
 		}
 		// A full file drops its oldest lesson by itself, so there a missing one is still true.
-		if lessons >= ompLessonCap {
+		if written >= ompLessonCap {
 			delete(marker, key)
 			continue
 		}
