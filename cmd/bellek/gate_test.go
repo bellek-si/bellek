@@ -29,7 +29,7 @@ func (f *hookFixture) prompt(t *testing.T, in hookInput, prompt string) string {
 
 func (f *hookFixture) tool(t *testing.T, in hookInput, name string) bool {
 	t.Helper()
-	in.ToolName, in.ToolUseID = name, "toolu_"+name
+	in.ToolName, in.ToolUseID, in.ToolInput = name, "toolu_"+name, json.RawMessage(`{"command":"ls"}`)
 	f.run(t, "pre-tool-use", in)
 	if f.out.Len() == 0 {
 		return true

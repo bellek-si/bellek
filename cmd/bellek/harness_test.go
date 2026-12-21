@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
@@ -71,7 +73,9 @@ func TestOmpMCPTool(t *testing.T) {
 		"mcp__bellek_bellek_memory_search": "memory_search",
 		"mcp__my_server_task_claim":        "task_claim",
 		"mcp__other_memory_lookup":         "",
+		"mcp__other_submemory_search":      "",
 		"memory_search":                    "",
+		"other_memory_search":              "",
 		"bash":                             "",
 	} {
 		require.Equal(t, want, ompMCPTool(name), name)
@@ -88,6 +92,7 @@ func TestOmpShellMCPTool(t *testing.T) {
 		"mcp-bellek --help":                  "",
 		"mcp__other_lookup --q auth":         "",
 		"echo mcp__bellek_memory_search":     "",
+		"grep memory_search docs":            "",
 		"":                                   "",
 	} {
 		require.Equal(t, want, ompShellMCPTool(command), command)
@@ -133,6 +138,7 @@ func TestOmpSessionIsRecordedAsOmp(t *testing.T) {
 	edit.ToolName, edit.ToolUseID = "edit", "call_1"
 	edit.ToolInput, _ = json.Marshal(map[string][]string{"paths": {filepath.Join(in.Cwd, "a.go"), filepath.Join(in.Cwd, "b.go")}})
 	f.run(t, "tool-use", edit)
+	require.Equal(t, [][]string{{"a.go", "b.go"}}, s.Artifacts)
 
 	stop := in
 	stop.LastAssistantMessage, stop.SessionName, stop.StopHookActive = "Done.", "Fix the log", true
@@ -145,13 +151,34 @@ func TestOmpSessionIsRecordedAsOmp(t *testing.T) {
 	require.Equal(t, "session ended by omp: exit", s.EndReason)
 }
 
+func TestOmpHookCommandReadsItsOwnStateAndTheSessionName(t *testing.T) {
+	setConfigEnv(t)
+	dir := t.TempDir()
+	t.Setenv("BELLEK_STATE_DIR", dir)
+	var got api.ProgressInput
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer srv.Close()
+	t.Setenv("BELLEK_URL", srv.URL)
+	require.NoError(t, newHookState(filepath.Join(dir, "omp")).Save("omp-1", uuid.New()))
+
+	_, err := runWithStdin(t, `{"session_id":"omp-1","cwd":"/repo","session_name":"Fix the log","last_assistant_message":"Done.","stop_hook_active":true}`, "hook", "--harness", "omp", "stop")
+	require.NoError(t, err)
+	require.Equal(t, api.ProgressInput{Message: "Done.", Name: "Fix the log"}, got)
+}
+
 func TestOmpSessionLeavesClaudeCodeMemoryAlone(t *testing.T) {
 	f := newHookFixture(t)
-	writeMemory(t, f.memoryDir(t), "tone", "d", "project", "2026-12-01T10:00:00Z", "Be brief.")
+	p := writeMemory(t, f.memoryDir(t), "tone", "d", "project", "2026-12-01T10:00:00Z", "Be brief.")
 	in := hookInput{SessionID: "o", Cwd: "/repo"}
 
 	f.r.harness = omp
 	f.run(t, "session-start", in)
+	edit := in
+	edit.ToolName, edit.ToolInput = "write", json.RawMessage(`{"paths":[`+mustJSON(t, p)+`]}`)
+	f.run(t, "tool-use", edit)
 	require.Empty(t, f.api.noteLog)
 
 	f.r.harness = claudeCode
@@ -168,6 +195,11 @@ func TestHarnessesKeepTheirSessionsApart(t *testing.T) {
 	id := uuid.New()
 	require.NoError(t, other.Save("same", id))
 	_, ok := claude.Load("same")
+	require.False(t, ok)
+	require.NoError(t, other.SaveRecalled("same", recallMarker{Consulted: true}))
+	require.False(t, claude.Recalled("same").Consulted)
+	require.NoError(t, other.SaveSnapshot("same", "call_1", bashSnapshot{}))
+	_, ok = claude.TakeSnapshot("same", "call_1")
 	require.False(t, ok)
 	require.Equal(t, claude.spool(), other.spool(), "either agent sends what the other could not")
 }
