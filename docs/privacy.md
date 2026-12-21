@@ -1,6 +1,6 @@
 # What leaves your machine
 
-`bellek` sends data only to `BELLEK_URL`, `https://bellek.si` unless you set it, with your key in the `Authorization` header and nowhere else. A redirect to another host does not carry the key. Every request also names the client release in the `User-Agent` header, as `bellek/<version>`, so the server can log which release called it. A plain `http://` address on another machine would send the key unencrypted, so every command warns about it on stderr. Every text the hooks send goes through `internal/redact` first, see [hooks.md](hooks.md#what-is-captured-and-what-is-not) for what it removes, and anything between `<private>` and `</private>` never leaves, except in one case: Omp's `learn` with the `local` backend, see [Memory sync](omp.md#memory-sync). Two values are sent as they are: your hostname and the paths of edited files, which `BELLEK_CAPTURE_IGNORE` filters.
+`bellek` sends data only to `BELLEK_URL`, `https://bellek.si` unless you set it, with your key in the `Authorization` header and nowhere else. A redirect to another host does not carry the key. Every request also names the client release in the `User-Agent` header, as `bellek/<version>`, so the server can log which release called it. A plain `http://` address on another machine would send the key unencrypted, so every command warns about it on stderr. Every text the hooks send goes through `internal/redact` first, see [hooks.md](hooks.md#what-is-captured-and-what-is-not) for what it removes, and anything between `<private>` and `</private>` never leaves, except in one case: Omp's `learn` with the `local` backend, see [Memory sync](omp.md#memory-sync). Three values are sent as they are: your hostname, the `name` of a Claude Code memory, and the paths of edited files, which `BELLEK_CAPTURE_IGNORE` filters.
 
 ## The hooks
 
@@ -13,7 +13,7 @@
 | `pre-tool-use` | none | Reads the name of the tool about to run, for [the gate](hooks.md#the-gate), and saves the size and time of the files `git status` lists. Both stay on your machine |
 | `tool-use` | `POST /v1/sessions/:id/artifacts` | The paths of the files the tool wrote, relative to the repository. Never their contents. Paths matching `BELLEK_CAPTURE_IGNORE` are left out |
 | `tool-use` on a memory file | `POST /v1/notes` | That memory file as a note |
-| `memory`, in Omp only | `POST /v1/notes` | One note per new lesson, changed memory file or stored memory, see [Memory sync](omp.md#memory-sync) |
+| `memory`, in Omp only | `POST /v1/notes` | One note per new or removed lesson, changed memory file or stored memory, see [Memory sync](omp.md#memory-sync). The key of a `sharpshooter` note holds a hash of your hostname and the folder of the file, not the path |
 | `stop` | `POST /v1/sessions/:id/progress` | The closing message of the turn, cut at 16 KiB, and the name of the session when it changed |
 | `prompt` in a repository that had no remote | `POST /v1/sessions/:id/location` | Once the repository has a remote: its address, the `repoId` and the branch |
 | `cwd` | `POST /v1/sessions/:id/location` | The repository address, the `repoId` when the repository has one, and the branch of the new directory |
@@ -21,7 +21,7 @@
 | `session-end` | `POST /v1/sessions/:id/progress` | `git diff --stat` of the checkout, when it shows changes, and the name of the session when it changed |
 | `session-end` | `POST /v1/sessions/:id/end` | Why the session ended, such as `clear` or `logout` |
 
-`BELLEK_CAPTURE` turns the prompt, file, progress and memory requests off one by one; the session start, location, checkpoint and end requests always run. A prompt, file, progress, checkpoint or memory request that fails waits in the spool on your disk, `BELLEK_STATE_DIR/spool`, for at most seven days, and a later hook sends it.
+`BELLEK_CAPTURE` turns the prompt, file, progress and memory requests off one by one; the session start, location, checkpoint and end requests always run. A prompt, file, progress, checkpoint or memory request that fails waits in the spool on your disk, `BELLEK_STATE_DIR/spool`, for at most seven days, and a later hook sends it. A Claude Code memory file that fails at session start and a memory file of Omp do not wait there: the next sync reads the file again.
 
 A git repository without a remote is recorded too, and there is no setting to stop it. The hooks or the bridge write a random uuid to its git config as `bellek.repoId` and send it as `repoId`, with `repoName`, the folder name of its main worktree, redacted. No other part of the path is sent. A folder outside any git repository is not recorded.
 
