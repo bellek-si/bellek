@@ -23,7 +23,10 @@ const DiffStatPrefix = "git diff --stat\n"
 // GlobalProjectKey names the caller's personal scope, which only its owner reads.
 const GlobalProjectKey = "global"
 
-const AgentClaudeCode = "claudeCode"
+const (
+	AgentClaudeCode = "claudeCode"
+	AgentOmp        = "omp"
+)
 
 // MemorySource and OmpMemorySource are the props.source of a note the memory sync wrote.
 const (

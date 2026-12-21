@@ -44,6 +44,9 @@ func (r *hookRunner) gateTool(in hookInput) (bool, error) {
 	if !gated || slices.Contains(r.harness.openTools, in.ToolName) {
 		return false, nil
 	}
+	if r.harness.runsBellek(in) {
+		return false, nil
+	}
 	if tool, ok := r.harness.bellekTool(in.ToolName); ok {
 		if slices.Contains(gateReadTools, tool) {
 			m.Consulted = true

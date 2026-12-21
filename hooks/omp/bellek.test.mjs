@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { afterEach, beforeEach, test } from 'node:test'
+import bellek from '../../plugin/omp/bellek.js'
+
+const path = process.env.PATH
+let dir
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'bellek-omp-'))
+  const bin = join(dir, 'bellek')
+  writeFileSync(
+    bin,
+    `#!${process.execPath}
+const { appendFileSync, existsSync, readFileSync } = require('node:fs')
+const [command, flag, harness, event] = process.argv.slice(2)
+const input = JSON.parse(readFileSync(0, 'utf8'))
+appendFileSync(${JSON.stringify(join(dir, 'calls'))}, JSON.stringify({ command, flag, harness, event, input }) + '\\n')
+const answer = ${JSON.stringify(join(dir, 'answer-'))} + event
+if (existsSync(answer)) process.stdout.write(readFileSync(answer))
+`,
+  )
+  chmodSync(bin, 0o755)
+  process.env.PATH = dir + delimiter + path
+})
+
+afterEach(() => {
+  process.env.PATH = path
+  rmSync(dir, { recursive: true })
+})
+
+const answer = (event, value) => writeFileSync(join(dir, `answer-${event}`), typeof value === 'string' ? value : JSON.stringify(value))
+const context = (text) => ({ hookSpecificOutput: { additionalContext: text } })
+const calls = () => (existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
+const events = () => calls().map((call) => call.event)
+
+function session({ id = 'main-1', kind = 'main', file = `/sessions/${id}.jsonl`, entries = [] } = {}) {
+  const handlers = {}
+  const notices = []
+  const ctx = {
+    cwd: '/repo',
+    agent: { kind, id: kind === 'main' ? 'main' : 'kid' },
+    sessionManager: { getSessionId: () => id, getSessionFile: () => file, getBranch: () => entries },
+    ui: { notify: (message) => notices.push(message) },
+  }
+  bellek({ on: (event, handler) => (handlers[event] = handler), getSessionName: () => 'Fix the log' })
+  return {
+    ctx,
+    notices,
+    emit: (event, payload = {}) => handlers[event]({ type: event, ...payload }, ctx),
+    become: (next) => {
+      id = next
+      file = `/sessions/${next}.jsonl`
+    },
+  }
+}
+
+const bash = (command, id = 'call_1') => ({ toolName: 'bash', toolCallId: id, input: { command } })
+const result = (toolName, rest) => ({ toolName, toolCallId: 'call_1', input: {}, content: [{ type: 'text', text: 'ok' }], isError: false, ...rest })
+
+test('a prompt carries the briefing and its own context line', async () => {
+  answer('session-start', context('the briefing'))
+  answer('prompt', context('the line'))
+  const s = session()
+  await s.emit('session_start')
+  const { message } = await s.emit('before_agent_start', { reason: 'prompt', prompt: 'fix it' })
+  assert.equal(message.content, 'the briefing\n\nthe line')
+  assert.equal(message.display, false)
+  const [start, prompt] = calls()
+  assert.deepEqual([start.command, start.flag, start.harness, start.event], ['hook', '--harness', 'omp', 'session-start'])
+  assert.deepEqual(start.input, { session_id: 'main-1', cwd: '/repo', session_name: 'Fix the log', source: 'startup' })
+  assert.equal(prompt.input.prompt, 'fix it')
+})
+
+test('a session with messages starts as a resumed one', async () => {
+  const s = session({ entries: [{ type: 'message' }] })
+  await s.emit('session_start')
+  await s.emit('before_agent_start', { reason: 'prompt', prompt: 'go on' })
+  assert.equal(calls()[0].input.source, 'resume')
+})
+
+test('one prompt prepared twice is recorded once, and again in a later turn', async () => {
+  answer('prompt', context('the line'))
+  const s = session()
+  await s.emit('session_start')
+  const first = await s.emit('before_agent_start', { reason: 'prompt', prompt: 'yes' })
+  assert.deepEqual(await s.emit('before_agent_start', { reason: 'prompt', prompt: 'yes' }), first)
+  assert.equal(await s.emit('before_agent_start', { reason: 'revive', prompt: 'other' }), undefined)
+  await s.emit('turn_start')
+  await s.emit('before_agent_start', { reason: 'prompt', prompt: 'yes' })
+  assert.deepEqual(events(), ['session-start', 'prompt', 'prompt'])
+})
+
+test('a new session ends the one before it, and each call keeps its own id', async () => {
+  const s = session()
+  await s.emit('session_start')
+  s.become('main-2')
+  await s.emit('session_switch', { reason: 'new' })
+  s.become('main-3')
+  await s.emit('session_branch', { reason: 'fork' })
+  await s.emit('before_agent_start', { reason: 'prompt', prompt: 'x' })
+  assert.deepEqual(
+    calls().map(({ event, input }) => [event, input.session_id, input.source ?? input.reason]),
+    [
+      ['session-start', 'main-1', 'startup'],
+      ['session-end', 'main-1', 'new'],
+      ['session-start', 'main-2', 'startup'],
+      ['session-end', 'main-2', 'fork'],
+      ['session-start', 'main-3', 'fork'],
+      ['prompt', 'main-3', undefined],
+    ],
+  )
+})
+
+test('a clear and a compaction keep the session', async () => {
+  const s = session()
+  await s.emit('session_start')
+  await s.emit('session_clear')
+  await s.emit('session_before_compact')
+  await s.emit('session_compact')
+  await s.emit('auto_compaction_start')
+  await s.emit('session_before_compact')
+  assert.deepEqual(
+    calls().map(({ event, input }) => [event, input.source ?? input.trigger]),
+    [
+      ['session-start', 'startup'],
+      ['session-start', 'clear'],
+      ['pre-compact', 'manual'],
+      ['session-start', 'compact'],
+      ['pre-compact', 'auto'],
+    ],
+  )
+})
+
+test('a refused tool is blocked with the reason, and only a shell command leaves the extension', async () => {
+  answer('pre-tool-use', { hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: 'read Bellek' } })
+  const s = session()
+  await s.emit('session_start')
+  assert.deepEqual(await s.emit('tool_call', bash('ls', 'call|1/x')), { block: true, reason: 'read Bellek' })
+  await s.emit('tool_call', { toolName: 'write', toolCallId: 'call_2', input: { path: 'a', content: 'secret' } })
+  const [, shell, write] = calls()
+  assert.deepEqual(shell.input.tool_input, { command: 'ls' })
+  assert.equal(shell.input.tool_use_id, 'call_1_x')
+  assert.deepEqual(write.input.tool_input, {})
+})
+
+test('an edit reports the files it changed', async () => {
+  const s = session()
+  await s.emit('session_start')
+  const cases = [
+    [result('edit', { details: { path: '/repo/a.go' } }), ['/repo/a.go']],
+    [result('edit', { details: { path: '/repo/new.go', sourcePath: '/repo/old.go' } }), ['/repo/new.go', '/repo/old.go']],
+    [result('edit', { isError: true, details: { perFileResults: [{ path: '/repo/a.go' }, { path: '/repo/b.go', isError: true }] } }), ['/repo/a.go']],
+    [result('edit', { isError: true, input: { path: 'a.go' } }), []],
+    [result('write', { input: { path: 'c.go' } }), ['/repo/c.go']],
+    [result('write', { input: { path: 'local://plan.md' } }), []],
+  ]
+  for (const [event] of cases) await s.emit('tool_result', event)
+  assert.deepEqual(
+    calls().slice(1).map((call) => call.input.tool_input.paths),
+    cases.map(([, paths]) => paths),
+  )
+})
+
+test('context for a tool goes in its result', async () => {
+  answer('tool-use', context('a.go: 2 tasks'))
+  const s = session()
+  await s.emit('session_start')
+  const { content } = await s.emit('tool_result', result('write', { input: { path: 'a.go' } }))
+  assert.deepEqual(content, [{ type: 'text', text: 'ok' }, { type: 'text', text: 'a.go: 2 tasks' }])
+  assert.equal(await s.emit('tool_result', result('read')), undefined)
+})
+
+test('a subagent records its work under the main session and starts none', async () => {
+  const main = session()
+  await main.emit('session_start')
+  await main.emit('before_agent_start', { reason: 'prompt', prompt: 'x' })
+  const kid = session({ id: 'kid-1', kind: 'sub', file: '/sessions/main-1/kid.jsonl' })
+  await kid.emit('session_start')
+  await kid.emit('before_agent_start', { reason: 'prompt', prompt: 'the assignment' })
+  await kid.emit('tool_call', { toolName: 'read', toolCallId: 'call_1', input: {} })
+  await kid.emit('tool_call', bash('make'))
+  await kid.emit('tool_result', result('write', { input: { path: 'a.go' } }))
+  await kid.emit('session_shutdown')
+  const own = calls().slice(2)
+  assert.deepEqual(own.map((call) => call.event), ['pre-tool-use', 'tool-use'])
+  for (const { input } of own) assert.deepEqual([input.session_id, input.agent_id], ['main-1', 'kid'])
+
+  const stranger = session({ id: 'kid-2', kind: 'sub', file: '/elsewhere/kid.jsonl' })
+  await stranger.emit('tool_call', bash('make'))
+  assert.equal(calls().length, 4)
+})
+
+test('a refused stop is sent back once and its reason is not recorded as a prompt', async () => {
+  answer('stop', { decision: 'block', reason: 'read Bellek first' })
+  const s = session()
+  await s.emit('session_start')
+  const last = { role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }, { type: 'text', text: 'Done.' }] }
+  assert.deepEqual(await s.emit('session_stop', { last_assistant_message: last, stop_hook_active: false }), { decision: 'block', reason: 'read Bellek first' })
+  await s.emit('before_agent_start', { reason: 'prompt', prompt: 'read Bellek first' })
+  assert.deepEqual(events(), ['session-start', 'stop'])
+  assert.equal(calls()[1].input.last_assistant_message, 'Done.')
+  assert.equal(calls()[1].input.stop_hook_active, false)
+})
+
+test('the session ends with Omp', async () => {
+  const s = session()
+  await s.emit('session_start')
+  await s.emit('before_agent_start', { reason: 'prompt', prompt: 'x' })
+  await s.emit('session_shutdown')
+  assert.equal(calls().at(-1).input.reason, 'exit')
+})
+
+test('a missing client warns once and stops nothing', async () => {
+  process.env.PATH = join(dir, 'empty')
+  const s = session()
+  await s.emit('session_start')
+  assert.equal(await s.emit('before_agent_start', { reason: 'prompt', prompt: 'x' }), undefined)
+  assert.equal(await s.emit('tool_call', bash('ls')), undefined)
+  assert.equal(await s.emit('session_stop', { last_assistant_message: undefined, stop_hook_active: false }), undefined)
+  assert.deepEqual(s.notices, ['Bellek: the bellek command is not installed, so this session is not recorded.'])
+})
+
+test('an answer that is not JSON or an unexpected event blocks no tool', async () => {
+  answer('pre-tool-use', 'not json')
+  const s = session()
+  await s.emit('session_start')
+  assert.equal(await s.emit('tool_call', bash('ls')), undefined)
+  assert.equal(await s.emit('tool_call', { toolName: 'bash' }), undefined)
+  assert.equal(s.notices.length, 1)
+})

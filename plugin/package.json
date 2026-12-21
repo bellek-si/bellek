@@ -1,0 +1,9 @@
+{
+  "name": "bellek",
+  "version": "v0.11.0",
+  "private": true,
+  "type": "module",
+  "omp": {
+    "extensions": ["./omp/bellek.js"]
+  }
+}
