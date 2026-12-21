@@ -74,6 +74,15 @@ test('a prompt carries the briefing and its own context line', async () => {
   assert.equal(prompt.input.prompt, 'fix it')
 })
 
+test('the briefing reaches the model as user text, not as an instruction', async () => {
+  const s = session()
+  const mine = { role: 'custom', customType: 'bellek', content: 'the briefing', timestamp: 1 }
+  const others = [{ role: 'custom', customType: 'other', content: 'x' }, { role: 'user', content: 'y' }]
+  const { messages } = await s.emit('context', { messages: [mine, ...others] })
+  assert.deepEqual([messages[0].role, messages[0].content], ['user', [{ type: 'text', text: 'the briefing' }]])
+  assert.deepEqual(messages.slice(1), others)
+})
+
 test('a session with messages starts as a resumed one', async () => {
   const s = session({ entries: [{ type: 'message' }] })
   await s.emit('session_start')

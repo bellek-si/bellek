@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 
 const HOOK_TIMEOUT = 5000
 const SHUTDOWN_TIMEOUT = 1800
+const TYPE = 'bellek'
 const SHELL = 'bash'
 const EDITS = new Set(['edit', 'write', 'apply_patch'])
 
@@ -141,10 +142,19 @@ export default function bellek(pi) {
     // Omp sends the reason of a refused stop back as a prompt, which nobody typed.
     const line = event.prompt === refusal ? '' : context(await hook('prompt', ctx, { prompt: event.prompt }))
     const content = [take(), line].filter(Boolean).join('\n\n')
-    const result = content ? { message: { customType: 'bellek', content, display: false, attribution: 'agent' } } : undefined
+    const result = content ? { message: { customType: TYPE, content, display: false, attribution: 'agent' } } : undefined
     answered = { prompt: event.prompt, result }
     return result
   })
+  // Omp sends a custom message with the weight of its own instructions to some models.
+  // The briefing quotes other people, so it goes as plain user text.
+  on('context', ({ messages }) => ({
+    messages: messages.map((message) =>
+      message.role === 'custom' && message.customType === TYPE
+        ? { role: 'user', content: [{ type: 'text', text: message.content }], attribution: 'agent', synthetic: true, timestamp: message.timestamp }
+        : message,
+    ),
+  }))
   onMain('turn_start', () => {
     answered = undefined
   })
