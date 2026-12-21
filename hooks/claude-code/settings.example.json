@@ -1,28 +1,28 @@
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [ { "type": "command", "command": "bellek hook session-start", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode session-start", "timeout": 5 } ] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "bellek hook prompt", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode prompt", "timeout": 5 } ] }
     ],
     "PreToolUse": [
-      { "hooks": [ { "type": "command", "command": "bellek hook pre-tool-use", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode pre-tool-use", "timeout": 5 } ] }
     ],
     "PostToolUse": [
-      { "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [ { "type": "command", "command": "bellek hook tool-use", "timeout": 5 } ] }
+      { "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode tool-use", "timeout": 5 } ] }
     ],
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "bellek hook stop", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode stop", "timeout": 5 } ] }
     ],
     "PreCompact": [
-      { "hooks": [ { "type": "command", "command": "bellek hook pre-compact", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode pre-compact", "timeout": 5 } ] }
     ],
     "SessionEnd": [
-      { "hooks": [ { "type": "command", "command": "bellek hook session-end", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode session-end", "timeout": 5 } ] }
     ],
     "CwdChanged": [
-      { "hooks": [ { "type": "command", "command": "bellek hook cwd", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode cwd", "timeout": 5 } ] }
     ]
   }
 }

@@ -49,8 +49,9 @@ func TestPluginHooksMatchTheSettingsExample(t *testing.T) {
 			}
 			for _, h := range group.Hooks {
 				require.Equal(t, "command", h.Type)
-				require.True(t, strings.HasPrefix(h.Command, "bellek hook "), h.Command)
-				require.Contains(t, hookEvents, strings.TrimPrefix(h.Command, "bellek hook "))
+				name, ok := strings.CutPrefix(h.Command, "bellek hook --harness "+claudeCode.kind+" ")
+				require.True(t, ok, h.Command)
+				require.Contains(t, hookEvents, name)
 				require.Equal(t, 5, h.Timeout)
 			}
 		}

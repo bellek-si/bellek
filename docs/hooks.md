@@ -37,28 +37,28 @@ If the same home's `settings.json` still has the hook block below, remove it, or
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [ { "type": "command", "command": "bellek hook session-start", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode session-start", "timeout": 5 } ] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "bellek hook prompt", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode prompt", "timeout": 5 } ] }
     ],
     "PreToolUse": [
-      { "hooks": [ { "type": "command", "command": "bellek hook pre-tool-use", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode pre-tool-use", "timeout": 5 } ] }
     ],
     "PostToolUse": [
-      { "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [ { "type": "command", "command": "bellek hook tool-use", "timeout": 5 } ] }
+      { "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode tool-use", "timeout": 5 } ] }
     ],
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "bellek hook stop", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode stop", "timeout": 5 } ] }
     ],
     "PreCompact": [
-      { "hooks": [ { "type": "command", "command": "bellek hook pre-compact", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode pre-compact", "timeout": 5 } ] }
     ],
     "SessionEnd": [
-      { "hooks": [ { "type": "command", "command": "bellek hook session-end", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode session-end", "timeout": 5 } ] }
     ],
     "CwdChanged": [
-      { "hooks": [ { "type": "command", "command": "bellek hook cwd", "timeout": 5 } ] }
+      { "hooks": [ { "type": "command", "command": "bellek hook --harness claudeCode cwd", "timeout": 5 } ] }
     ]
   }
 }
@@ -70,14 +70,14 @@ Keep the `timeout` on SessionEnd: Claude Code gives all SessionEnd hooks 1.5 sec
 
 | Event | Command | Effect |
 |---|---|---|
-| SessionStart | `bellek hook session-start` | Starts a session, or reuses the mapped one, see below. Prints the briefing, replays the spool, then syncs changed memory files. |
-| UserPromptSubmit | `bellek hook prompt` | Records the prompt as a `prompt` event. The first one becomes the session's intent and title. Prints the context line. A prompt that starts with `<task-notification>` is Claude Code reporting a finished background task, not the user, and is neither recorded nor answered. |
-| PreToolUse | `bellek hook pre-tool-use` | Runs before every tool call. Refuses the call while the session has not read Bellek, see [The gate](#the-gate). Before a `Bash` call, saves the size and modification time of every file `git status` lists, see [Bash](#bash). |
-| PostToolUse | `bellek hook tool-use` | Records the files `Edit`, `Write`, `MultiEdit`, `NotebookEdit` and `Bash` wrote as `artifact` nodes, keyed relative to `cwd`. A path in another worktree of the same repository, found with `git worktree list`, is keyed relative to that worktree, also when that worktree is nested inside `cwd`, such as `.claude/worktrees/x`. Any other path outside `cwd` is dropped. A file the model only reads or greps never becomes an artifact. A memory file becomes a note instead, see [Memory sync](#memory-sync). Prints the file line on a file's first edit. |
-| Stop | `bellek hook stop` | Records `last_assistant_message` as a `progress` event with the files the turn touched and the session name. When the turn moved its task to `done` or `review` and the handoff says only `task <key> marked <status>`, the server writes a newer handoff from this message. Sends a turn that ends before the session has read Bellek back once, see [The gate](#the-gate). |
-| CwdChanged | `bellek hook cwd` | Sends the repository address, the `repoId` when the repository has one, and the branch of the new directory, so collision lines and the briefing name the branch the session is really on. The server refuses a directory in another repository and the session keeps its old location; the hook logs that. |
-| PreCompact | `bellek hook pre-compact` | Writes a note tagged `checkpoint` with the trigger, the time, the branch and `git diff --stat`. |
-| SessionEnd | `bellek hook session-end` | When `progress` is captured and `git diff --stat` shows changes, records them as a last `progress` event with the session name. Then ends the session with the `reason` `session ended by claude code: <reason>`, where the reason is `clear`, `resume`, `logout`, `prompt_input_exit` or `other`. The server writes a handoff on every task the session holds, built from the work on it. |
+| SessionStart | `bellek hook --harness claudeCode session-start` | Starts a session, or reuses the mapped one, see below. Prints the briefing, replays the spool, then syncs changed memory files. |
+| UserPromptSubmit | `bellek hook --harness claudeCode prompt` | Records the prompt as a `prompt` event. The first one becomes the session's intent and title. Prints the context line. A prompt that starts with `<task-notification>` is Claude Code reporting a finished background task, not the user, and is neither recorded nor answered. |
+| PreToolUse | `bellek hook --harness claudeCode pre-tool-use` | Runs before every tool call. Refuses the call while the session has not read Bellek, see [The gate](#the-gate). Before a `Bash` call, saves the size and modification time of every file `git status` lists, see [Bash](#bash). |
+| PostToolUse | `bellek hook --harness claudeCode tool-use` | Records the files `Edit`, `Write`, `MultiEdit`, `NotebookEdit` and `Bash` wrote as `artifact` nodes, keyed relative to `cwd`. A path in another worktree of the same repository, found with `git worktree list`, is keyed relative to that worktree, also when that worktree is nested inside `cwd`, such as `.claude/worktrees/x`. Any other path outside `cwd` is dropped. A file the model only reads or greps never becomes an artifact. A memory file becomes a note instead, see [Memory sync](#memory-sync). Prints the file line on a file's first edit. |
+| Stop | `bellek hook --harness claudeCode stop` | Records `last_assistant_message` as a `progress` event with the files the turn touched and the session name. When the turn moved its task to `done` or `review` and the handoff says only `task <key> marked <status>`, the server writes a newer handoff from this message. Sends a turn that ends before the session has read Bellek back once, see [The gate](#the-gate). |
+| CwdChanged | `bellek hook --harness claudeCode cwd` | Sends the repository address, the `repoId` when the repository has one, and the branch of the new directory, so collision lines and the briefing name the branch the session is really on. The server refuses a directory in another repository and the session keeps its old location; the hook logs that. |
+| PreCompact | `bellek hook --harness claudeCode pre-compact` | Writes a note tagged `checkpoint` with the trigger, the time, the branch and `git diff --stat`. |
+| SessionEnd | `bellek hook --harness claudeCode session-end` | When `progress` is captured and `git diff --stat` shows changes, records them as a last `progress` event with the session name. Then ends the session with the `reason` `session ended by claude code: <reason>`, where the reason is `clear`, `resume`, `logout`, `prompt_input_exit` or `other`. The server writes a handoff on every task the session holds, built from the work on it. |
 
 Session start sends the repository address, such as `github.com/acme/app`, which it makes from the `origin` remote, so every clone and worktree of a repository lands in one project. A repository with no address, with no `origin` or with an `origin` on the local disk, gets an id instead: the hook writes a random uuid to that repository's own git config under `bellek.repoId`, with `git config --local`, and sends it as `repoId` with `repoName`, the folder name of the main worktree, redacted. Every worktree shares the id, and a clone does not copy it, so each clone starts its own project. In an organization that project is private to you until you hand it to a team on its settings page. When the repository gets a remote later, the next prompt sends the address once and the project takes it, unless another project already holds it. A folder outside any git repository sends nothing: the session is not recorded, every later hook of it does nothing, and the model is told nothing. A server too old to know `repoId` answers `noRepository`, and the session is not recorded either. No other part of a local path is sent. It also sends the branch of the checkout, agent kind `claudeCode`, the hostname as agent id, and the Claude Code session id as `harnessSessionId` when it is a uuid, which is what `claude --resume` takes. Every `source` reuses the mapped session except `clear`, which ends it with the reason `context cleared by claude code` and starts a new one. A fork carries a new Claude Code session id, so it starts its own session and ends none. Session end forgets the mapping once the server took or rejected the end call. After a failed call the mapping stays, so a resume finds the session still open on the server.
 
@@ -220,10 +220,10 @@ A `claudeCode` session with your hostname should be listed, with `intent` set af
 To test without Claude Code, run the hooks by hand in the project; the warnings on stderr say why a hook did nothing. The first prints the briefing, the second the context line, the third a file line only when `README.md` is linked to a task or decision or another session on this branch edited it, and the last three print nothing:
 
 ```bash
-echo '{"session_id":"smoke-1","cwd":"'$PWD'"}' | bellek hook session-start
-echo '{"session_id":"smoke-1","cwd":"'$PWD'","prompt":"look at README.md"}' | bellek hook prompt
-echo '{"session_id":"smoke-1","cwd":"'$PWD'","tool_name":"Edit","tool_input":{"file_path":"'$PWD'/README.md"}}' | bellek hook tool-use
-echo '{"session_id":"smoke-1","cwd":"'$PWD'","last_assistant_message":"Read it."}' | bellek hook stop
-echo '{"session_id":"smoke-1","cwd":"'$PWD'"}' | bellek hook cwd
-echo '{"session_id":"smoke-1","cwd":"'$PWD'"}' | bellek hook session-end
+echo '{"session_id":"smoke-1","cwd":"'$PWD'"}' | bellek hook --harness claudeCode session-start
+echo '{"session_id":"smoke-1","cwd":"'$PWD'","prompt":"look at README.md"}' | bellek hook --harness claudeCode prompt
+echo '{"session_id":"smoke-1","cwd":"'$PWD'","tool_name":"Edit","tool_input":{"file_path":"'$PWD'/README.md"}}' | bellek hook --harness claudeCode tool-use
+echo '{"session_id":"smoke-1","cwd":"'$PWD'","last_assistant_message":"Read it."}' | bellek hook --harness claudeCode stop
+echo '{"session_id":"smoke-1","cwd":"'$PWD'"}' | bellek hook --harness claudeCode cwd
+echo '{"session_id":"smoke-1","cwd":"'$PWD'"}' | bellek hook --harness claudeCode session-end
 ```
