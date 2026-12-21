@@ -1,0 +1,59 @@
+# Omp
+
+The Bellek plugin works in [Omp](https://github.com/can1357/oh-my-pi) too. An Omp session is recorded, briefed and held at the gate as a Claude Code session is. This page says what differs; everything else in [hooks.md](hooks.md) applies.
+
+## Setup
+
+1. Install `bellek` and run `bellek login`, see the [README](../README.md#quick-start). Omp reads no `env` block of Claude Code, so for a key from the API keys page export `BELLEK_TOKEN` in the shell that starts Omp.
+2. Install the plugin:
+
+```bash
+omp plugin marketplace add bellek-si/bellek
+omp plugin install bellek@bellek
+```
+
+3. Start `omp` in a git repository.
+
+`omp --plugin-dir` loads the MCP server and the skill of a plugin, not its extension, so it records nothing. To test a checkout, pass its path to `omp plugin marketplace add`.
+
+## How it runs
+
+Omp has no hook settings file. `plugin/package.json` names an extension, `plugin/omp/bellek.js`, that calls `bellek hook --harness omp <event>` with the event as JSON on stdin.
+
+| Omp event | Hook |
+|---|---|
+| `session_start`, `session_switch`, `session_branch`, `session_clear`, `session_compact` | `session-start`, after a `session-end` of the session left behind |
+| `before_agent_start` | `prompt`, and `cwd` first when the folder changed |
+| `tool_call` | `pre-tool-use` |
+| `tool_result` | `tool-use` for `bash`, `edit`, `write` and `apply_patch`, `memory` for `learn` and `retain` |
+| `session_stop` | `stop` |
+| `session_before_compact` | `pre-compact` |
+| `session_shutdown` | `session-end` |
+
+- The briefing and the context line reach the model with your prompt, as a message the terminal does not show. After a compaction in the middle of a turn, the briefing comes with the next tool result.
+- Omp offers MCP tools as commands inside `bash`, such as `mcp__bellek_bellek_memory_search --q auth`. The gate lets a command line that starts with a Bellek tool run, and opens when the tool itself is called.
+- A subagent starts no session. Its edits are recorded under the session of its main agent.
+- The session name is the one Omp shows. The transcript is not read.
+- Sessions, recall markers and snapshots are kept in `BELLEK_STATE_DIR/omp`. The spool and the memory markers are shared with Claude Code.
+- When `bellek` is missing or fails, Omp shows one warning per session and goes on.
+
+`omp --resume <id>` opens a recorded session again. The session page at [bellek.si](https://bellek.si) shows the command.
+
+## Memory sync
+
+Bellek copies what Omp remembers, one way. It never writes Omp's memory. What is sent depends on `memory.backend` in Omp:
+
+| Backend | Sent | When |
+|---|---|---|
+| `local` | each lesson in `learned.md` | at session start and after each `learn` |
+| `sharpshooter` | `architecture.md`, `product.md` and `style.md` of the folder | at session start |
+| `mnemopi`, `hindsight` | what the model passes to `learn` and `retain` | when the call succeeds |
+| `off` | nothing | |
+
+- Each memory is a note with the tag `memory`, the prop `source: ompMemory`, and the tag `lesson` or the name of the file. It is redacted like every capture, and starts private to you and the admins above you.
+- A lesson is one note, whose key comes from its text, so the same lesson learned twice is one note. A `learn` or `retain` call with `scope` `global` goes to your `global` scope, everything else to the project.
+- A lesson you delete from `learned.md` gets a version tagged `removed`. Omp itself drops the oldest lesson once the file holds 100, so from a full file nothing is marked removed. A deleted file marks nothing removed either.
+- Each checkout has its own `sharpshooter` files, so each has its own notes.
+- Never sent: `MEMORY.md`, `memory_summary.md`, the skills Omp writes, what a backend keeps by itself from a conversation, and what `mnemopi` or `hindsight` held before.
+
+Take `memory` out of `BELLEK_CAPTURE` to turn it off.

@@ -1,11 +1,11 @@
 # Bellek
 
-Shared memory for Claude Code sessions. Bellek keeps the tasks, decisions and notes your coding sessions share. A new session starts with a briefing of where the work stands, two sessions never work on the same task, and a session that stops leaves a handoff for the next one.
+Shared memory for Claude Code and [Omp](docs/omp.md) sessions. Bellek keeps the tasks, decisions and notes your coding sessions share. A new session starts with a briefing of where the work stands, two sessions never work on the same task, and a session that stops leaves a handoff for the next one.
 
 This repository holds what runs on your machine:
 
 - `bellek`, the command the hooks and the MCP server run, plus `doctor`, `export` and `import`
-- the Claude Code plugin: eight hooks, the Bellek MCP tools and a skill that tells the model when to read and write
+- the plugin for Claude Code and Omp: the hooks, the Bellek MCP tools and a skill that tells the model when to read and write
 - the hook settings, for setups without the plugin
 
 The server is the hosted service at [bellek.si](https://bellek.si). The client talks to it over HTTPS with an API key, and you can read here exactly what it sends: see [docs/privacy.md](docs/privacy.md).
@@ -54,7 +54,14 @@ claude plugin marketplace add bellek-si/bellek
 claude plugin install bellek@bellek --scope user
 ```
 
-Start Claude Code in a git repository: each session starts with the Bellek briefing in context. To check the setup from a shell, run:
+In [Omp](docs/omp.md):
+
+```bash
+omp plugin marketplace add bellek-si/bellek
+omp plugin install bellek@bellek
+```
+
+Start the agent in a git repository: each session starts with the Bellek briefing in context. To check the setup from a shell, run:
 
 ```bash
 bellek doctor

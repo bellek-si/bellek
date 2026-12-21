@@ -31,7 +31,7 @@ const (
 	transcriptTail  = 64 << 10
 )
 
-var hookEvents = []string{"session-start", "session-end", "pre-compact", "prompt", "pre-tool-use", "tool-use", "stop", "cwd"}
+var hookEvents = []string{"session-start", "session-end", "pre-compact", "prompt", "pre-tool-use", "tool-use", "stop", "cwd", "memory"}
 
 type hookInput struct {
 	SessionID            string          `json:"session_id"`
@@ -48,6 +48,8 @@ type hookInput struct {
 	SessionName          string          `json:"session_name"`
 	AgentID              string          `json:"agent_id"`
 	StopHookActive       bool            `json:"stop_hook_active"`
+	MemoryFiles          []string        `json:"memory_files"`
+	Memories             []ompMemory     `json:"memories"`
 }
 
 type hookAPI interface {
@@ -126,9 +128,10 @@ var hookCmd = &cobra.Command{
 }
 
 // hookBudget gives session start more time because its first call to a
-// remote server pays a full TLS handshake, which alone can take half a second.
+// remote server pays a full TLS handshake, which alone can take half a second,
+// and memory more because it may send many notes while nothing waits for it.
 func hookBudget(event string) time.Duration {
-	if event == "session-start" {
+	if event == "session-start" || event == "memory" {
 		return startTimeout
 	}
 	return hookTimeout
@@ -168,6 +171,8 @@ func (r *hookRunner) run(ctx context.Context, event string, in hookInput) error 
 		return r.stop(ctx, in)
 	case "cwd":
 		return r.cwd(ctx, in)
+	case "memory":
+		return r.syncOmpMemory(ctx, in)
 	}
 	return fmt.Errorf("unknown hook event %q", event)
 }

@@ -715,7 +715,11 @@ func TestHookStateRoundTrip(t *testing.T) {
 
 func TestHookBudget(t *testing.T) {
 	require.Equal(t, 4*time.Second, hookBudget("session-start"), "session start pays a TLS handshake and stays under the 5s hooks.json limit")
+	require.Equal(t, 4*time.Second, hookBudget("memory"), "the first sync of a full lessons file sends 100 notes")
 	for _, event := range hookEvents[1:] {
+		if event == "memory" {
+			continue
+		}
 		require.Equal(t, time.Second, hookBudget(event), event)
 	}
 }

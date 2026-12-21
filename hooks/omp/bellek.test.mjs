@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { registerHooks, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import bellek from '../../plugin/omp/bellek.js'
+
+const host = {
+  '@oh-my-pi/pi-coding-agent/config/registry': "export const lookup = (id) => ({ get: (settings) => settings[id] })",
+  '@oh-my-pi/pi-coding-agent/memories': "export const getMemoryRoot = (agentDir, cwd) => agentDir + '/memories/' + cwd.replaceAll('/', '-')",
+  '@oh-my-pi/pi-utils': "export const getAgentDir = () => globalThis.agentDir\nexport const getMemoriesDir = (agentDir) => agentDir + '/memories'",
+}
+
+registerHooks({
+  resolve: (specifier, context, next) =>
+    specifier in host && globalThis.agentDir ? { url: `data:text/javascript,${encodeURIComponent(host[specifier])}`, shortCircuit: true } : next(specifier, context),
+})
 
 const path = process.env.PATH
 let dir
@@ -30,6 +41,8 @@ if (existsSync(answer)) process.stdout.write(readFileSync(answer))
 
 afterEach(() => {
   process.env.PATH = path
+  delete globalThis.agentDir
+  delete globalThis.Bun
   rmSync(dir, { recursive: true })
 })
 
@@ -38,7 +51,7 @@ const context = (text) => ({ hookSpecificOutput: { additionalContext: text } })
 const calls = () => (existsSync(join(dir, 'calls')) ? readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
 const events = () => calls().map((call) => call.event)
 
-function session({ id = 'main-1', kind = 'main', file = `/sessions/${id}.jsonl`, entries = [] } = {}) {
+function session({ id = 'main-1', kind = 'main', file = `/sessions/${id}.jsonl`, entries = [], backend } = {}) {
   const handlers = {}
   const notices = []
   const ctx = {
@@ -47,7 +60,7 @@ function session({ id = 'main-1', kind = 'main', file = `/sessions/${id}.jsonl`,
     sessionManager: { getSessionId: () => id, getSessionFile: () => file, getBranch: () => entries },
     ui: { notify: (message) => notices.push(message) },
   }
-  bellek({ on: (event, handler) => (handlers[event] = handler), getSessionName: () => 'Fix the log' })
+  bellek({ on: (event, handler) => (handlers[event] = handler), getSessionName: () => 'Fix the log', pi: { settings: { 'memory.backend': backend } } })
   return {
     ctx,
     notices,
@@ -329,4 +342,54 @@ test('an answer that is not JSON or an unexpected event blocks no tool', async (
   assert.equal(await s.emit('tool_call', bash('ls')), undefined)
   assert.equal(await s.emit('tool_call', { toolName: 'bash' }), undefined)
   assert.equal(s.notices.length, 1)
+})
+
+const until = async (check) => {
+  for (let i = 0; i < 100 && !check(); i++) await new Promise((done) => setTimeout(done, 20))
+}
+const memories = () => calls().filter((call) => call.event === 'memory').map((call) => call.input)
+
+test('the lessons file is synced at the start and after a lesson', async () => {
+  globalThis.agentDir = dir
+  const s = session({ backend: 'local' })
+  await s.emit('session_start')
+  await until(() => memories().length === 1)
+  await s.emit('session_compact')
+  await s.emit('tool_result', result('learn', { input: { memory: 'one' } }))
+  await s.emit('tool_result', result('learn', { input: { memory: 'two' }, isError: true }))
+  const file = join(dir, 'memories', '-repo', 'learned.md')
+  assert.deepEqual(memories().map((input) => input.memory_files), [[file], [file]])
+})
+
+test('the sharpshooter files of the folder are synced at the start', async () => {
+  globalThis.agentDir = dir
+  globalThis.Bun = { hash: (path) => BigInt(path.length) }
+  const bank = join(dir, 'memories', 'sharpshooter', 'repo-5')
+  mkdirSync(bank, { recursive: true })
+  mkdirSync(join(dir, 'memories', 'sharpshooter', 'repo-9'))
+  const s = session({ backend: 'sharpshooter' })
+  await s.emit('session_start')
+  await until(() => memories().length === 1)
+  assert.deepEqual(memories()[0].memory_files, ['architecture.md', 'product.md', 'style.md'].map((name) => join(bank, name)))
+})
+
+test('a stored memory without a file is sent as it is, also from a subagent', async () => {
+  globalThis.agentDir = dir
+  const main = session({ backend: 'mnemopi' })
+  await main.emit('session_start')
+  await main.emit('tool_result', result('retain', { input: { items: [{ content: 'one', scope: 'global' }, { content: 'two' }] } }))
+  const kid = session({ id: 'kid-1', kind: 'sub', file: '/sessions/main-1/kid.jsonl', backend: 'mnemopi' })
+  await kid.emit('tool_result', result('learn', { input: { memory: 'three', context: 'why' } }))
+  assert.deepEqual(memories().map((input) => [input.session_id, input.memories]), [
+    ['main-1', [{ content: 'one', scope: 'global' }, { content: 'two' }]],
+    ['main-1', [{ content: 'three', context: 'why' }]],
+  ])
+})
+
+test('an Omp without the memory helpers syncs no file and warns about nothing', async () => {
+  const s = session({ backend: 'local' })
+  await s.emit('session_start')
+  await s.emit('session_shutdown')
+  assert.deepEqual(memories(), [])
+  assert.deepEqual(s.notices, [])
 })

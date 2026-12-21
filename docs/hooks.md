@@ -2,6 +2,8 @@
 
 The hooks start and end a Bellek session, record what happens in it, write a checkpoint note before compaction, and put what Bellek knows in front of the model. The model learns its session id from them, so it never calls `session_start`.
 
+This page is about Claude Code. [omp.md](omp.md) says what differs in Omp.
+
 ## Setup
 
 1. Put `bellek` on your PATH, see [the quick start](../README.md#1-install-bellek), or run `make install` in a checkout, which builds it and copies it to `INSTALL_DIR`, default `/usr/local/bin`.
