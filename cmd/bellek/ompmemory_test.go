@@ -93,6 +93,15 @@ func TestOmpPrivateBlockHidesEveryLessonInIt(t *testing.T) {
 	require.Equal(t, "also open", notes[1].Title)
 }
 
+func TestOmpLessonKeepsItsTitleWhenItsContextEndsInASecret(t *testing.T) {
+	_, _, sync := newOmpMemory(t, "learned.md")
+	notes := sync("- List every migration _(context: token=hunter2hunter2)_\n- Tag the release _(context: password=hunter2hunter2)_")
+	require.Len(t, notes, 2)
+	require.Equal(t, "List every migration", notes[0].Title)
+	require.Equal(t, "List every migration\n\nContext: token=[redacted:env]", notes[0].Body)
+	require.Equal(t, "Tag the release", notes[1].Title)
+}
+
 func TestOmpLessonHiddenByRedactionIsNotRetired(t *testing.T) {
 	for name, hides := range map[string]string{
 		"a key header":           "- never paste -----BEGIN PRIVATE KEY----- in a note\n",

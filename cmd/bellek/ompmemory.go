@@ -36,7 +36,10 @@ type ompMemory struct {
 	Scope   string `json:"scope"`
 }
 
-var ompLessonContext = regexp.MustCompile(`^(.*) _\(context: (.*)\)_$`)
+var (
+	ompLessonContext = regexp.MustCompile(`^(.*) _\(context: (.*)\)_$`)
+	ompContextEnd    = regexp.MustCompile(`(?m)\)_$`)
+)
 
 func (r *hookRunner) syncOmpMemory(ctx context.Context, in hookInput) error {
 	id, ok := r.state.Load(in.SessionID)
@@ -128,7 +131,8 @@ func (r *hookRunner) syncOmpLessons(ctx context.Context, id uuid.UUID, marker ma
 	seen := map[string]bool{}
 	written := len(ompLessons(text))
 	// The whole file is redacted before the split, because a private block can span lines.
-	lessons := ompLessons(redact.Text(text, 0))
+	// The space keeps a secret that ends a context from taking the closing mark with it.
+	lessons := ompLessons(redact.Text(ompContextEnd.ReplaceAllString(text, " )_"), 0))
 	for _, content := range lessons {
 		m := ompMemory{Content: content}
 		if parts := ompLessonContext.FindStringSubmatch(content); parts != nil {
