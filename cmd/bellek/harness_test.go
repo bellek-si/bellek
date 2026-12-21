@@ -20,6 +20,22 @@ func TestHookCommandNeedsAKnownHarness(t *testing.T) {
 	out, err = runWithStdin(t, start, "hook", "--harness", "vim", "session-start")
 	require.ErrorContains(t, err, `unknown harness "vim", want one of: claudeCode`)
 	require.Empty(t, out)
+
+	t.Setenv("BELLEK_TOKEN", "")
+	_, err = runWithStdin(t, start, "hook", "--harness", "vim", "session-start")
+	require.ErrorContains(t, err, "unknown harness", "a broken config must not hide a malformed call")
+}
+
+func TestClaudeCodeGateReasonSaysWhatToCall(t *testing.T) {
+	for _, want := range []string{
+		"This session has not read Bellek yet",
+		"mcp__<server>__memory_search",
+		"mcp__<server>__memory_get",
+		"load them with ToolSearch",
+		"When no Bellek tool is available, tell the user.",
+	} {
+		require.Contains(t, claudeCode.gateReason, want)
+	}
 }
 
 func TestHarnessKindsAreUnique(t *testing.T) {

@@ -249,6 +249,7 @@ func TestBellekToolNeedsAServerAndAKnownTool(t *testing.T) {
 		{"mcp__bellek__", "", false},
 		{"mcp__other__memory_lookup", "memory_lookup", false},
 		{"memory_search", "", false},
+		{"bellek__memory_search", "", false},
 		{"Bash", "", false},
 	}
 	for _, tt := range tests {
