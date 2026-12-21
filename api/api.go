@@ -23,7 +23,6 @@ const DiffStatPrefix = "git diff --stat\n"
 // GlobalProjectKey names the caller's personal scope, which only its owner reads.
 const GlobalProjectKey = "global"
 
-// AgentClaudeCode is the agentKind of a session the Claude Code hooks start.
 const AgentClaudeCode = "claudeCode"
 
 // MemorySource and OmpMemorySource are the props.source of a note the memory sync wrote.
@@ -32,7 +31,6 @@ const (
 	OmpMemorySource = "ompMemory"
 )
 
-// SyncedMemory reports whether a node with these props came from the memory sync.
 func SyncedMemory(props map[string]any) bool {
 	return props["source"] == MemorySource || props["source"] == OmpMemorySource
 }
