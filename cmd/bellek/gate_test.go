@@ -39,7 +39,7 @@ func (f *hookFixture) tool(t *testing.T, in hookInput, name string) bool {
 	f.out.Reset()
 	require.Equal(t, "PreToolUse", answer["hookSpecificOutput"]["hookEventName"])
 	require.Equal(t, "deny", answer["hookSpecificOutput"]["permissionDecision"])
-	require.Equal(t, gateReason, answer["hookSpecificOutput"]["permissionDecisionReason"])
+	require.Equal(t, claudeCode.gateReason, answer["hookSpecificOutput"]["permissionDecisionReason"])
 	return false
 }
 
@@ -53,7 +53,7 @@ func (f *hookFixture) stops(t *testing.T, in hookInput) bool {
 	require.NoError(t, json.Unmarshal(f.out.Bytes(), &answer), f.out.String())
 	f.out.Reset()
 	require.Equal(t, "block", answer["decision"])
-	require.Equal(t, gateReason, answer["reason"])
+	require.Equal(t, claudeCode.gateReason, answer["reason"])
 	return false
 }
 
@@ -194,7 +194,7 @@ func TestGateHookCommandDeniesOnStdoutAndExitsZero(t *testing.T) {
 	require.NoError(t, state.Save("claude-1", uuid.New()))
 	require.NoError(t, state.SaveRecalled("claude-1", recallMarker{Instructed: true}))
 
-	out, err := runWithStdin(t, `{"session_id":"claude-1","cwd":"/repo","tool_name":"Read","tool_use_id":"toolu_1"}`, "hook", "pre-tool-use")
+	out, err := runWithStdin(t, `{"session_id":"claude-1","cwd":"/repo","tool_name":"Read","tool_use_id":"toolu_1"}`, "hook", "--harness", "claudeCode", "pre-tool-use")
 	require.NoError(t, err, "a refusal is an answer, not a failed hook")
 	var answer map[string]map[string]string
 	require.NoError(t, json.Unmarshal([]byte(out), &answer), out)
@@ -202,9 +202,9 @@ func TestGateHookCommandDeniesOnStdoutAndExitsZero(t *testing.T) {
 	require.Equal(t, 1, strings.Count(out, "\n"), "stdout carries one answer and nothing else")
 	require.Equal(t, 1, state.Recalled("claude-1").Refused)
 
-	out, err = runWithStdin(t, `{"session_id":"claude-1","cwd":"/repo","stop_hook_active":false}`, "hook", "stop")
+	out, err = runWithStdin(t, `{"session_id":"claude-1","cwd":"/repo","stop_hook_active":false}`, "hook", "--harness", "claudeCode", "stop")
 	require.NoError(t, err)
-	require.JSONEq(t, `{"decision":"block","reason":`+mustJSON(t, gateReason)+`}`, out)
+	require.JSONEq(t, `{"decision":"block","reason":`+mustJSON(t, claudeCode.gateReason)+`}`, out)
 }
 
 func mustJSON(t *testing.T, v any) string {
@@ -253,7 +253,7 @@ func TestBellekToolNeedsAServerAndAKnownTool(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tool, ok := bellekTool(tt.name)
+			tool, ok := claudeCode.bellekTool(tt.name)
 			require.Equal(t, tt.ok, ok)
 			if ok {
 				require.Equal(t, tt.tool, tool)

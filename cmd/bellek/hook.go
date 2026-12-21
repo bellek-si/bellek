@@ -61,13 +61,14 @@ type hookAPI interface {
 }
 
 type hookRunner struct {
-	api    hookAPI
-	state  *hookState
-	cfg    *config.Config
-	out    io.Writer
-	logf   func(event, format string, args ...any)
-	gitOps gitOps
-	memory memoryLocator
+	harness *harness
+	api     hookAPI
+	state   *hookState
+	cfg     *config.Config
+	out     io.Writer
+	logf    func(event, format string, args ...any)
+	gitOps  gitOps
+	memory  memoryLocator
 }
 
 type gitOps struct {
@@ -92,11 +93,16 @@ func gitMainRoot(cwd string) string {
 }
 
 var hookCmd = &cobra.Command{
-	Use:       "hook [" + strings.Join(hookEvents, "|") + "]",
-	Short:     "Claude Code hook entry point, reads the event JSON on stdin",
+	Use:       "hook --harness <name> [" + strings.Join(hookEvents, "|") + "]",
+	Short:     "Hook entry point of a coding agent, reads the event JSON on stdin",
 	Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 	ValidArgs: hookEvents,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		kind, _ := cmd.Flags().GetString("harness")
+		h, err := harnessOf(kind)
+		if err != nil {
+			return err
+		}
 		a, err := newAppWith(stderrLogger)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "bellek hook:", err)
@@ -110,7 +116,7 @@ var hookCmd = &cobra.Command{
 		budget := hookBudget(args[0])
 		ctx, cancel := context.WithTimeout(cmd.Context(), budget)
 		defer cancel()
-		r := newHookRunner(a, cmd.OutOrStdout(), budget)
+		r := newHookRunner(h, a, cmd.OutOrStdout(), budget)
 		if err := r.run(ctx, args[0], in); err != nil {
 			a.log.Warnw("bellek hook failed", "event", args[0], "err", err)
 		}
@@ -127,15 +133,16 @@ func hookBudget(event string) time.Duration {
 	return hookTimeout
 }
 
-func newHookRunner(a *app, out io.Writer, budget time.Duration) *hookRunner {
+func newHookRunner(h *harness, a *app, out io.Writer, budget time.Duration) *hookRunner {
 	return &hookRunner{
-		api:    a.client(client.WithTimeout(budget)),
-		state:  defaultHookState(),
-		cfg:    a.cfg,
-		out:    out,
-		logf:   func(event, format string, args ...any) { a.log.Warnw(fmt.Sprintf(format, args...), "event", event) },
-		gitOps: realGit,
-		memory: memoryLocator{configDir: claudeConfigDir(), toplevel: gitMainRoot, extra: a.cfg.MemoryDirs}.memoise(),
+		harness: h,
+		api:     a.client(client.WithTimeout(budget)),
+		state:   defaultHookState(),
+		cfg:     a.cfg,
+		out:     out,
+		logf:    func(event, format string, args ...any) { a.log.Warnw(fmt.Sprintf(format, args...), "event", event) },
+		gitOps:  realGit,
+		memory:  memoryLocator{configDir: claudeConfigDir(), toplevel: gitMainRoot, extra: a.cfg.MemoryDirs}.memoise(),
 	}
 }
 
@@ -183,7 +190,7 @@ func (r *hookRunner) sessionStart(ctx context.Context, in hookInput) error {
 	}
 	id, live := r.state.Load(in.SessionID)
 	if live && in.Source == "clear" {
-		if err := r.api.SessionEndReason(ctx, id, "context cleared by claude code"); err != nil {
+		if err := r.api.SessionEndReason(ctx, id, "context cleared by "+r.harness.label); err != nil {
 			r.warn("session-start", "could not end the cleared session: %v", err)
 		}
 		r.state.Delete(in.SessionID)
@@ -262,8 +269,8 @@ func (r *hookRunner) newSession(ctx context.Context, in hookInput) (*api.Session
 			name = redact.Text(filepath.Base(roots[0]), 0)
 		}
 	}
-	harness, _ := api.CanonicalUUID(in.SessionID)
-	started, err := r.api.SessionStart(ctx, api.SessionStartInput{RepoRemote: loc.RepoRemote, RepoID: loc.RepoID, RepoName: name, AgentKind: "claudeCode", AgentID: host, Branch: loc.Branch, MaxTokens: r.cfg.BriefTokens, HarnessSessionID: harness})
+	harnessID, _ := api.CanonicalUUID(in.SessionID)
+	started, err := r.api.SessionStart(ctx, api.SessionStartInput{RepoRemote: loc.RepoRemote, RepoID: loc.RepoID, RepoName: name, AgentKind: r.harness.kind, AgentID: host, Branch: loc.Branch, MaxTokens: r.cfg.BriefTokens, HarnessSessionID: harnessID})
 	if client.IsCode(err, api.CodeNoRepository) {
 		// A server that does not know repoId yet.
 		return nil, errNoRepository
@@ -333,7 +340,7 @@ func (r *hookRunner) sessionEnd(ctx context.Context, in hookInput) error {
 		}
 	}
 	// The mapping outlives a failed end call so a resume finds the session still open on the server.
-	if err := r.api.SessionEndReason(ctx, id, endSummary(in.Reason)); err != nil && !rejected(err) {
+	if err := r.api.SessionEndReason(ctx, id, r.harness.endSummary(in.Reason)); err != nil && !rejected(err) {
 		return err
 	}
 	r.state.Delete(in.SessionID)
@@ -422,7 +429,7 @@ func (r *hookRunner) toolUse(ctx context.Context, in hookInput) error {
 		return nil
 	}
 	if r.cfg.Captures("memory") {
-		if paths := memoryPaths(in.ToolInput, r.memory.isMemoryFile); len(paths) > 0 {
+		if paths := r.harness.memoryPaths(in.ToolInput, r.memory.isMemoryFile); len(paths) > 0 {
 			r.drain(ctx)
 			for _, p := range paths {
 				r.syncMemory(ctx, id, p)
@@ -434,10 +441,10 @@ func (r *hookRunner) toolUse(ctx context.Context, in hookInput) error {
 	}
 	roots := func() []string { return r.worktrees(ctx, in.Cwd) }
 	var paths []string
-	if in.ToolName == "Bash" {
+	if in.ToolName == r.harness.shellTool {
 		paths = relativePaths(r.bashChanges(ctx, in), in.Cwd, r.cfg.CaptureIgnore, r.memory.isMemoryFile, roots)
 	} else {
-		paths = touchedPaths(in.ToolName, in.ToolInput, in.Cwd, r.cfg.CaptureIgnore, r.memory.isMemoryFile, roots)
+		paths = r.harness.touchedPaths(in.ToolName, in.ToolInput, in.Cwd, r.cfg.CaptureIgnore, r.memory.isMemoryFile, roots)
 	}
 	if len(paths) == 0 {
 		return nil
@@ -454,8 +461,8 @@ func (r *hookRunner) toolUse(ctx context.Context, in hookInput) error {
 	return r.recallFiles(in.SessionID, items)
 }
 
-func (r *hookRunner) recallFiles(claudeID string, items []api.Artifact) error {
-	marker := r.state.Recalled(claudeID)
+func (r *hookRunner) recallFiles(harnessID string, items []api.Artifact) error {
+	marker := r.state.Recalled(harnessID)
 	var fresh []api.Artifact
 	for _, a := range items {
 		if (len(a.Links) == 0 && len(a.Sessions) == 0) || slices.Contains(marker.Files, a.Key) {
@@ -467,7 +474,7 @@ func (r *hookRunner) recallFiles(claudeID string, items []api.Artifact) error {
 	if len(fresh) == 0 {
 		return nil
 	}
-	if err := r.state.SaveRecalled(claudeID, marker); err != nil {
+	if err := r.state.SaveRecalled(harnessID, marker); err != nil {
 		r.warn("tool-use", "recall marker not written: %v", err)
 	}
 	return r.answer("PostToolUse", fileContext(fresh))
@@ -492,15 +499,8 @@ func (r *hookRunner) stop(ctx context.Context, in hookInput) error {
 	return nil
 }
 
-func endSummary(reason string) string {
-	if reason == "" {
-		return "session ended by claude code"
-	}
-	return "session ended by claude code: " + reason
-}
-
 func (r *hookRunner) sendProgress(ctx context.Context, event string, id uuid.UUID, in hookInput, message string) error {
-	name := redact.Text(transcriptName(in.TranscriptPath), 0)
+	name := redact.Text(r.harness.sessionName(in.TranscriptPath), 0)
 	if name == r.state.LoadName(in.SessionID) {
 		name = ""
 	}
@@ -673,5 +673,6 @@ func (r *hookRunner) answer(event, context string) error {
 }
 
 func init() {
+	hookCmd.Flags().String("harness", "", "the coding agent that runs the hook: "+harnessKinds())
 	rootCmd.AddCommand(hookCmd)
 }

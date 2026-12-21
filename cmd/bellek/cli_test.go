@@ -124,6 +124,7 @@ func TestRootCommandRejectsUnknownSubcommand(t *testing.T) {
 
 func runWithStdin(t *testing.T, stdin string, args ...string) (string, error) {
 	t.Helper()
+	resetFlags(t, hookCmd)
 	rootCmd.SetIn(strings.NewReader(stdin))
 	t.Cleanup(func() { rootCmd.SetIn(nil) })
 	return run(t, args...)

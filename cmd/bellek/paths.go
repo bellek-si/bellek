@@ -11,17 +11,15 @@ import (
 
 const maxPathsPerCall = 32
 
-var editorTools = []string{"Edit", "Write", "MultiEdit", "NotebookEdit"}
-
-func touchedPaths(tool string, raw json.RawMessage, cwd string, ignore []string, skip func(string) bool, roots func() []string) []string {
-	if !slices.Contains(editorTools, tool) {
+func (h *harness) touchedPaths(tool string, raw json.RawMessage, cwd string, ignore []string, skip func(string) bool, roots func() []string) []string {
+	if !slices.Contains(h.editTools, tool) {
 		return nil
 	}
 	var input map[string]any
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil
 	}
-	return relativePaths(editorPaths(input), cwd, ignore, skip, roots)
+	return relativePaths(h.editedPaths(input), cwd, ignore, skip, roots)
 }
 
 func relativePaths(paths []string, cwd string, ignore []string, skip func(string) bool, roots func() []string) []string {
@@ -55,33 +53,16 @@ func relativePaths(paths []string, cwd string, ignore []string, skip func(string
 	return out
 }
 
-func memoryPaths(raw json.RawMessage, isMemory func(string) bool) []string {
+func (h *harness) memoryPaths(raw json.RawMessage, isMemory func(string) bool) []string {
 	var input map[string]any
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil
 	}
 	seen := map[string]bool{}
 	var out []string
-	for _, p := range editorPaths(input) {
+	for _, p := range h.editedPaths(input) {
 		if isMemory(p) && !seen[p] {
 			seen[p] = true
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
-func editorPaths(input map[string]any) []string {
-	var out []string
-	for _, key := range []string{"file_path", "notebook_path"} {
-		if p, ok := input[key].(string); ok {
-			out = append(out, p)
-		}
-	}
-	edits, _ := input["edits"].([]any)
-	for _, e := range edits {
-		m, _ := e.(map[string]any)
-		if p, ok := m["file_path"].(string); ok {
 			out = append(out, p)
 		}
 	}

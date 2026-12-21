@@ -26,7 +26,7 @@ func (r *hookRunner) preToolUse(ctx context.Context, in hookInput) error {
 	if refused, err := r.gateTool(in); refused || err != nil {
 		return err
 	}
-	if in.ToolName != "Bash" || !r.cfg.Captures("files") {
+	if in.ToolName != r.harness.shellTool || !r.cfg.Captures("files") {
 		return nil
 	}
 	if _, ok := r.state.Load(in.SessionID); !ok {
@@ -89,15 +89,15 @@ func stamps(paths []string) map[string]fileStamp {
 	return out
 }
 
-func (s *hookState) snapshotPath(claudeID, toolUseID string) (string, bool) {
-	if _, ok := s.path(claudeID); !ok || toolUseID == "" || strings.ContainsAny(toolUseID, "/\\") || strings.Contains(toolUseID, "..") {
+func (s *hookState) snapshotPath(harnessID, toolUseID string) (string, bool) {
+	if _, ok := s.path(harnessID); !ok || toolUseID == "" || strings.ContainsAny(toolUseID, "/\\") || strings.Contains(toolUseID, "..") {
 		return "", false
 	}
-	return filepath.Join(s.bash(), claudeID+"-"+toolUseID+".json"), true
+	return filepath.Join(s.bash(), harnessID+"-"+toolUseID+".json"), true
 }
 
-func (s *hookState) SaveSnapshot(claudeID, toolUseID string, snap bashSnapshot) error {
-	p, ok := s.snapshotPath(claudeID, toolUseID)
+func (s *hookState) SaveSnapshot(harnessID, toolUseID string, snap bashSnapshot) error {
+	p, ok := s.snapshotPath(harnessID, toolUseID)
 	if !ok {
 		return os.ErrInvalid
 	}
@@ -111,8 +111,8 @@ func (s *hookState) SaveSnapshot(claudeID, toolUseID string, snap bashSnapshot) 
 	return os.WriteFile(p, raw, 0o600)
 }
 
-func (s *hookState) TakeSnapshot(claudeID, toolUseID string) (bashSnapshot, bool) {
-	p, ok := s.snapshotPath(claudeID, toolUseID)
+func (s *hookState) TakeSnapshot(harnessID, toolUseID string) (bashSnapshot, bool) {
+	p, ok := s.snapshotPath(harnessID, toolUseID)
 	if !ok {
 		return bashSnapshot{}, false
 	}

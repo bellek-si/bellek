@@ -53,22 +53,22 @@ func (s *hookState) recall() string { return filepath.Join(s.root, "recall") }
 
 func (s *hookState) bash() string { return filepath.Join(s.root, "bash") }
 
-func (s *hookState) path(claudeID string) (string, bool) {
-	if claudeID == "" || strings.ContainsAny(claudeID, "/\\") || strings.Contains(claudeID, "..") {
+func (s *hookState) path(harnessID string) (string, bool) {
+	if harnessID == "" || strings.ContainsAny(harnessID, "/\\") || strings.Contains(harnessID, "..") {
 		return "", false
 	}
-	return filepath.Join(s.sessions(), claudeID), true
+	return filepath.Join(s.sessions(), harnessID), true
 }
 
 // The name lives beside the mapping so the mapping file keeps its plain id format and a
 // session that is live during an upgrade keeps working.
-func (s *hookState) namePath(claudeID string) (string, bool) {
-	p, ok := s.path(claudeID)
+func (s *hookState) namePath(harnessID string) (string, bool) {
+	p, ok := s.path(harnessID)
 	return p + ".name", ok
 }
 
-func (s *hookState) LoadName(claudeID string) string {
-	p, ok := s.namePath(claudeID)
+func (s *hookState) LoadName(harnessID string) string {
+	p, ok := s.namePath(harnessID)
 	if !ok {
 		return ""
 	}
@@ -79,8 +79,8 @@ func (s *hookState) LoadName(claudeID string) string {
 	return strings.TrimSpace(string(b))
 }
 
-func (s *hookState) SaveName(claudeID, name string) error {
-	p, ok := s.namePath(claudeID)
+func (s *hookState) SaveName(harnessID, name string) error {
+	p, ok := s.namePath(harnessID)
 	if !ok {
 		return os.ErrInvalid
 	}
@@ -92,13 +92,13 @@ func (s *hookState) SaveName(claudeID, name string) error {
 
 // A session started in a repository without a remote address leaves this mark,
 // so only such a session looks for a remote on every prompt.
-func (s *hookState) addresslessPath(claudeID string) (string, bool) {
-	p, ok := s.path(claudeID)
+func (s *hookState) addresslessPath(harnessID string) (string, bool) {
+	p, ok := s.path(harnessID)
 	return p + ".addressless", ok
 }
 
-func (s *hookState) Addressless(claudeID string) bool {
-	p, ok := s.addresslessPath(claudeID)
+func (s *hookState) Addressless(harnessID string) bool {
+	p, ok := s.addresslessPath(harnessID)
 	if !ok {
 		return false
 	}
@@ -106,8 +106,8 @@ func (s *hookState) Addressless(claudeID string) bool {
 	return err == nil
 }
 
-func (s *hookState) SetAddressless(claudeID string, on bool) {
-	p, ok := s.addresslessPath(claudeID)
+func (s *hookState) SetAddressless(harnessID string, on bool) {
+	p, ok := s.addresslessPath(harnessID)
 	if !ok {
 		return
 	}
@@ -120,8 +120,8 @@ func (s *hookState) SetAddressless(claudeID string, on bool) {
 	}
 }
 
-func (s *hookState) Save(claudeID string, id uuid.UUID) error {
-	p, ok := s.path(claudeID)
+func (s *hookState) Save(harnessID string, id uuid.UUID) error {
+	p, ok := s.path(harnessID)
 	if !ok {
 		return os.ErrInvalid
 	}
@@ -131,8 +131,8 @@ func (s *hookState) Save(claudeID string, id uuid.UUID) error {
 	return os.WriteFile(p, []byte(id.String()), 0o600)
 }
 
-func (s *hookState) Load(claudeID string) (uuid.UUID, bool) {
-	p, ok := s.path(claudeID)
+func (s *hookState) Load(harnessID string) (uuid.UUID, bool) {
+	p, ok := s.path(harnessID)
 	if !ok {
 		return uuid.Nil, false
 	}
@@ -144,31 +144,31 @@ func (s *hookState) Load(claudeID string) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-func (s *hookState) Delete(claudeID string) {
-	if p, ok := s.path(claudeID); ok {
+func (s *hookState) Delete(harnessID string) {
+	if p, ok := s.path(harnessID); ok {
 		_ = os.Remove(p)
-		matches, _ := filepath.Glob(filepath.Join(s.bash(), claudeID+"-*.json"))
+		matches, _ := filepath.Glob(filepath.Join(s.bash(), harnessID+"-*.json"))
 		for _, m := range matches {
 			_ = os.Remove(m)
 		}
 	}
-	if p, ok := s.namePath(claudeID); ok {
+	if p, ok := s.namePath(harnessID); ok {
 		_ = os.Remove(p)
 	}
-	s.SetAddressless(claudeID, false)
-	s.DeleteRecall(claudeID)
+	s.SetAddressless(harnessID, false)
+	s.DeleteRecall(harnessID)
 }
 
-func (s *hookState) recallPath(claudeID string) (string, bool) {
-	p, ok := s.path(claudeID)
+func (s *hookState) recallPath(harnessID string) (string, bool) {
+	p, ok := s.path(harnessID)
 	if !ok {
 		return "", false
 	}
 	return filepath.Join(s.recall(), filepath.Base(p)+".json"), true
 }
 
-func (s *hookState) DeleteRecall(claudeID string) {
-	if p, ok := s.recallPath(claudeID); ok {
+func (s *hookState) DeleteRecall(harnessID string) {
+	if p, ok := s.recallPath(harnessID); ok {
 		_ = os.Remove(p)
 	}
 }
@@ -181,9 +181,9 @@ type recallMarker struct {
 	Refused    int         `json:"refused,omitempty"`
 }
 
-func (s *hookState) Recalled(claudeID string) recallMarker {
+func (s *hookState) Recalled(harnessID string) recallMarker {
 	var out recallMarker
-	p, ok := s.recallPath(claudeID)
+	p, ok := s.recallPath(harnessID)
 	if !ok {
 		return out
 	}
@@ -195,8 +195,8 @@ func (s *hookState) Recalled(claudeID string) recallMarker {
 	return out
 }
 
-func (s *hookState) SaveRecalled(claudeID string, m recallMarker) error {
-	p, ok := s.recallPath(claudeID)
+func (s *hookState) SaveRecalled(harnessID string, m recallMarker) error {
+	p, ok := s.recallPath(harnessID)
 	if !ok {
 		return os.ErrInvalid
 	}
