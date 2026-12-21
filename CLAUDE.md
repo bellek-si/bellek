@@ -26,6 +26,6 @@ This repository holds the `bellek` command, the Claude Code plugin and the hook 
 - `plugin/hooks/hooks.json` stays identical to `hooks/claude-code/settings.example.json`, which `cmd/bellek/plugin_test.go` checks.
 - The client reads its settings from the environment. The one file it reads is the key `bellek login` stores, through `internal/credentials`, and only when `BELLEK_TOKEN` is unset. A test that unsets `BELLEK_TOKEN` first points `HOME` and `XDG_CONFIG_HOME` at a temporary folder, as `isolateHome` in `cmd/bellek` and `clearEnv` in `internal/config` do, so it never reads the login of the machine it runs on.
 - Every `run` step in `.github/workflows` is a single make target, so CI runs the same on a laptop. `cmd/bellek/workflows_test.go` checks it.
-- Release asset names carry no version, so `releases/latest/download/<name>` always works. The tag, the GitHub release, the plugin manifest and the Homebrew formula use the same `vX.Y.Z`.
+- Release asset names carry no version, so `releases/latest/download/<name>` always works. The tag, the GitHub release, both plugin manifests and the Homebrew formula use the same `vX.Y.Z`.
 - JSON field names are camelCase.
 - Write a comment only when the code cannot say it.

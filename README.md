@@ -124,10 +124,10 @@ Commands print their output on stdout and log on stderr. [docs/markdown.md](docs
 
 ## Development
 
-You need Go, the version in `go.mod`.
+You need Go, the version in `go.mod`, and Node for the tests of the Omp extension.
 
 ```bash
-make test     # tests with the race detector
+make test     # Go tests with the race detector, and the Omp extension tests
 make lint     # gofmt and go vet, or golangci-lint when installed
 make build    # dist/bellek for this machine
 make install  # copy it to /usr/local/bin
