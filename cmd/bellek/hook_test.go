@@ -21,6 +21,7 @@ import (
 	"github.com/bellek-si/bellek/client"
 	"github.com/bellek-si/bellek/internal/config"
 	"github.com/bellek-si/bellek/internal/gitinfo"
+	"github.com/bellek-si/bellek/internal/redact"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
@@ -1578,6 +1579,7 @@ func TestHookSessionEndSaysWhyItEnded(t *testing.T) {
 	for _, tc := range []struct{ reason, want string }{
 		{"clear", "session ended by claude code: clear"},
 		{"prompt_input_exit", "session ended by claude code: prompt_input_exit"},
+		{"password=hunter2hunter2", "session ended by claude code: " + redact.Text("password=hunter2hunter2", 0)},
 		{"", "session ended by claude code"},
 	} {
 		t.Run("reason "+tc.reason, func(t *testing.T) {
@@ -1586,6 +1588,7 @@ func TestHookSessionEndSaysWhyItEnded(t *testing.T) {
 			s := f.session(t, "c")
 			f.run(t, "session-end", hookInput{SessionID: "c", Cwd: "/repo", Reason: tc.reason})
 			require.Equal(t, tc.want, s.EndReason)
+			require.NotContains(t, s.EndReason, "hunter2")
 		})
 	}
 }

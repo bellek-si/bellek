@@ -340,7 +340,7 @@ func (r *hookRunner) sessionEnd(ctx context.Context, in hookInput) error {
 		}
 	}
 	// The mapping outlives a failed end call so a resume finds the session still open on the server.
-	if err := r.api.SessionEndReason(ctx, id, r.harness.endSummary(in.Reason)); err != nil && !rejected(err) {
+	if err := r.api.SessionEndReason(ctx, id, r.harness.endSummary(redact.Text(in.Reason, 0))); err != nil && !rejected(err) {
 		return err
 	}
 	r.state.Delete(in.SessionID)
