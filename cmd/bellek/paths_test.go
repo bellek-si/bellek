@@ -40,7 +40,7 @@ func TestTouchedPaths(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, touchedPaths(tt.tool, json.RawMessage(tt.input), cwd, ignore, nil, noRoots))
+			require.Equal(t, tt.want, claudeCode.touchedPaths(tt.tool, json.RawMessage(tt.input), cwd, ignore, nil, noRoots))
 		})
 	}
 }
@@ -52,18 +52,18 @@ func TestTouchedPathsOutsideCwd(t *testing.T) {
 	roots := func() []string { calls++; return []string{cwd, worktree} }
 
 	plan := `{"file_path":"/home/me/.claude/plans/x.md"}`
-	require.Nil(t, touchedPaths("Write", json.RawMessage(plan), cwd, nil, nil, roots), "a file outside every worktree is dropped")
+	require.Nil(t, claudeCode.touchedPaths("Write", json.RawMessage(plan), cwd, nil, nil, roots), "a file outside every worktree is dropped")
 	require.Equal(t, 1, calls)
 
 	edits := `{"file_path":"` + worktree + `/cmd/bellek/hook.go","edits":[{"file_path":"` + worktree + `/docs/api.md"},{"file_path":"/etc/hosts"}]}`
-	require.Equal(t, []string{"cmd/bellek/hook.go", "docs/api.md"}, touchedPaths("MultiEdit", json.RawMessage(edits), cwd, nil, nil, roots))
+	require.Equal(t, []string{"cmd/bellek/hook.go", "docs/api.md"}, claudeCode.touchedPaths("MultiEdit", json.RawMessage(edits), cwd, nil, nil, roots))
 	require.Equal(t, 2, calls, "one git call per tool use")
 
-	require.Nil(t, touchedPaths("Write", json.RawMessage(plan), cwd, nil, nil, nil), "no roots means outside cwd is dropped")
-	require.Nil(t, touchedPaths("Write", json.RawMessage(`{"file_path":"`+cwd+`"}`), cwd, nil, nil, nil), "cwd itself is not a file")
+	require.Nil(t, claudeCode.touchedPaths("Write", json.RawMessage(plan), cwd, nil, nil, nil), "no roots means outside cwd is dropped")
+	require.Nil(t, claudeCode.touchedPaths("Write", json.RawMessage(`{"file_path":"`+cwd+`"}`), cwd, nil, nil, nil), "cwd itself is not a file")
 	nested := filepath.Join(cwd, ".claude", "worktrees", "x")
 	inside := func() []string { return []string{cwd, nested} }
-	require.Equal(t, []string{"main.go"}, touchedPaths("Write", json.RawMessage(`{"file_path":"`+nested+`/main.go"}`), cwd, nil, nil, inside),
+	require.Equal(t, []string{"main.go"}, claudeCode.touchedPaths("Write", json.RawMessage(`{"file_path":"`+nested+`/main.go"}`), cwd, nil, nil, inside),
 		"a file in a worktree nested under cwd is keyed by that worktree")
 }
 
@@ -72,8 +72,8 @@ func TestTouchedPathsFollowsSymlinkedRoots(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "link")
 	require.NoError(t, os.Symlink(real, link))
 	roots := func() []string { return []string{real} }
-	require.Equal(t, []string{"new.go"}, touchedPaths("Write", json.RawMessage(`{"file_path":"`+link+`/new.go"}`), "/elsewhere", nil, nil, roots))
-	require.Equal(t, []string{"new.go"}, touchedPaths("Write", json.RawMessage(`{"file_path":"`+real+`/new.go"}`), link, nil, nil, nil))
+	require.Equal(t, []string{"new.go"}, claudeCode.touchedPaths("Write", json.RawMessage(`{"file_path":"`+link+`/new.go"}`), "/elsewhere", nil, nil, roots))
+	require.Equal(t, []string{"new.go"}, claudeCode.touchedPaths("Write", json.RawMessage(`{"file_path":"`+real+`/new.go"}`), link, nil, nil, nil))
 }
 
 func TestMemoryPaths(t *testing.T) {
@@ -92,7 +92,7 @@ func TestMemoryPaths(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, memoryPaths(json.RawMessage(tt.input), isMemory))
+			require.Equal(t, tt.want, claudeCode.memoryPaths(json.RawMessage(tt.input), isMemory))
 		})
 	}
 }
@@ -102,8 +102,8 @@ func TestTouchedPathsSkipsMemoryFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(cwd, "fact.md"), []byte("x"), 0o644))
 	skip := func(p string) bool { return filepath.Base(p) == "fact.md" }
 	input := json.RawMessage(`{"file_path":"` + cwd + `/fact.md"}`)
-	require.Nil(t, touchedPaths("Write", input, cwd, nil, skip, nil))
-	require.Equal(t, []string{"fact.md"}, touchedPaths("Write", input, cwd, nil, nil, nil))
+	require.Nil(t, claudeCode.touchedPaths("Write", input, cwd, nil, skip, nil))
+	require.Equal(t, []string{"fact.md"}, claudeCode.touchedPaths("Write", input, cwd, nil, nil, nil))
 }
 
 func TestTouchedPathsDedupsAndCaps(t *testing.T) {
@@ -115,7 +115,7 @@ func TestTouchedPathsDedupsAndCaps(t *testing.T) {
 		edits += `{"file_path":"/r/f` + string(rune('a'+i%26)) + string(rune('a'+i/26)) + `.go"}`
 	}
 	edits += `]`
-	got := touchedPaths("MultiEdit", json.RawMessage(`{"file_path":"/r/faa.go","edits":`+edits+`}`), "/r", nil, nil, nil)
+	got := claudeCode.touchedPaths("MultiEdit", json.RawMessage(`{"file_path":"/r/faa.go","edits":`+edits+`}`), "/r", nil, nil, nil)
 	require.Len(t, got, maxPathsPerCall)
 	require.Equal(t, "faa.go", got[0])
 }
@@ -139,7 +139,7 @@ func TestRelativeToNeedsARootForAnAbsolutePath(t *testing.T) {
 	require.True(t, ok, "a relative path is already relative to the root, whatever it is")
 	require.Equal(t, "internal/auth.go", rel)
 
-	require.Empty(t, touchedPaths("Edit", json.RawMessage(`{"file_path":"/repo/internal/auth.go"}`), "", nil, nil, nil),
+	require.Empty(t, claudeCode.touchedPaths("Edit", json.RawMessage(`{"file_path":"/repo/internal/auth.go"}`), "", nil, nil, nil),
 		"a hook event without a cwd records nothing rather than a path the server cannot place")
 }
 

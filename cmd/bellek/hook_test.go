@@ -21,6 +21,7 @@ import (
 	"github.com/bellek-si/bellek/client"
 	"github.com/bellek-si/bellek/internal/config"
 	"github.com/bellek-si/bellek/internal/gitinfo"
+	"github.com/bellek-si/bellek/internal/redact"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
@@ -45,8 +46,9 @@ func newHookFixture(t *testing.T) *hookFixture {
 	t.Helper()
 	f := &hookFixture{api: newFakeAPI(), out: &bytes.Buffer{}, ctx: context.Background(), state: newHookState(t.TempDir()), config: t.TempDir(), worktree: t.TempDir()}
 	f.r = &hookRunner{
-		memory: memoryLocator{configDir: f.config, toplevel: func(string) string { return "/repo" }},
-		api:    f.api, state: f.state, out: f.out,
+		harness: claudeCode,
+		memory:  memoryLocator{configDir: f.config, toplevel: func(string) string { return "/repo" }},
+		api:     f.api, state: f.state, out: f.out,
 		cfg: &config.Config{TokenSource: config.TokenFromEnv, Capture: []string{"prompts", "files", "progress", "memory"}, CaptureIgnore: []string{".env*"}},
 		logf: func(event, format string, args ...any) {
 			f.logs = append(f.logs, event+": "+fmt.Sprintf(format, args...))
@@ -786,7 +788,7 @@ func TestHookCommandStaysQuietWhenTheServerIsUnreachable(t *testing.T) {
 			setConfigEnv(t)
 			t.Setenv("BELLEK_URL", "http://127.0.0.1:1")
 			t.Setenv("BELLEK_STATE_DIR", t.TempDir())
-			out, err := runWithStdin(t, dirs.Replace(tt.stdin), "hook", tt.event)
+			out, err := runWithStdin(t, dirs.Replace(tt.stdin), "hook", "--harness", "claudeCode", tt.event)
 			require.NoError(t, err, "a hook must never fail the agent it runs inside")
 			if tt.want == "" {
 				require.Empty(t, out)
@@ -799,9 +801,9 @@ func TestHookCommandStaysQuietWhenTheServerIsUnreachable(t *testing.T) {
 }
 
 func TestHookCommandRejectsAnUnknownEvent(t *testing.T) {
-	_, err := runWithStdin(t, "", "hook", "session-start", "session-end")
+	_, err := runWithStdin(t, "", "hook", "--harness", "claudeCode", "session-start", "session-end")
 	require.Error(t, err, "the hook takes exactly one event")
-	_, err = runWithStdin(t, "", "hook", "dance")
+	_, err = runWithStdin(t, "", "hook", "--harness", "claudeCode", "dance")
 	require.Error(t, err)
 }
 
@@ -1577,6 +1579,7 @@ func TestHookSessionEndSaysWhyItEnded(t *testing.T) {
 	for _, tc := range []struct{ reason, want string }{
 		{"clear", "session ended by claude code: clear"},
 		{"prompt_input_exit", "session ended by claude code: prompt_input_exit"},
+		{"password=hunter2hunter2", "session ended by claude code: " + redact.Text("password=hunter2hunter2", 0)},
 		{"", "session ended by claude code"},
 	} {
 		t.Run("reason "+tc.reason, func(t *testing.T) {
@@ -1585,6 +1588,7 @@ func TestHookSessionEndSaysWhyItEnded(t *testing.T) {
 			s := f.session(t, "c")
 			f.run(t, "session-end", hookInput{SessionID: "c", Cwd: "/repo", Reason: tc.reason})
 			require.Equal(t, tc.want, s.EndReason)
+			require.NotContains(t, s.EndReason, "hunter2")
 		})
 	}
 }
@@ -1651,7 +1655,7 @@ func TestHookCommandExitsZeroWhenTheConfigIsBroken(t *testing.T) {
 	setConfigEnv(t)
 	t.Setenv("BELLEK_TOKEN", "")
 	stdout, stderr := captureStd(t, func() {
-		out, err := runWithStdin(t, `{"session_id":"claude-1","cwd":"/repo"}`, "hook", "session-start")
+		out, err := runWithStdin(t, `{"session_id":"claude-1","cwd":"/repo"}`, "hook", "--harness", "claudeCode", "session-start")
 		require.NoError(t, err, "a hook must never fail the agent it runs inside")
 		require.Empty(t, out)
 	})
@@ -1668,7 +1672,7 @@ func TestNewHookRunnerWarnsOnStderr(t *testing.T) {
 		a, err := newAppWith(stderrLogger)
 		require.NoError(t, err)
 		defer a.close()
-		r := newHookRunner(a, &answers, hookTimeout)
+		r := newHookRunner(claudeCode, a, &answers, hookTimeout)
 		require.Same(t, a.cfg, r.cfg)
 		require.NotNil(t, r.api)
 		r.warn("tool-use", "capture spooled: %v", errors.New("connection refused"))
@@ -1691,7 +1695,7 @@ func TestNewHookRunnerClientStopsAtItsBudget(t *testing.T) {
 	require.NoError(t, err)
 	defer a.close()
 
-	r := newHookRunner(a, &bytes.Buffer{}, 100*time.Millisecond)
+	r := newHookRunner(claudeCode, a, &bytes.Buffer{}, 100*time.Millisecond)
 	began := time.Now()
 	_, err = r.api.SessionStart(context.Background(), api.SessionStartInput{RepoRemote: testRemote})
 	require.Less(t, time.Since(began), 2*time.Second, "the runner's client must use the budget, not the client default")

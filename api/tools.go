@@ -133,7 +133,7 @@ type TaskNextArgs struct {
 type SessionStartArgs struct {
 	ScopeArgs
 	RepoName         string `json:"repoName,omitempty" jsonschema:"folder name of a repository that has no remote, filled by the bridge"`
-	AgentKind        string `json:"agentKind" jsonschema:"claudeCode, codex, cursor or custom"`
+	AgentKind        string `json:"agentKind" jsonschema:"claudeCode, omp, codex, cursor or custom"`
 	AgentID          string `json:"agentId,omitempty" jsonschema:"machine or harness name"`
 	Branch           string `json:"branch,omitempty"`
 	MaxTokens        int    `json:"maxTokens,omitempty" jsonschema:"briefing budget in tokens, default 4000"`

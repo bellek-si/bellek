@@ -43,7 +43,7 @@ func TestPluginHooksMatchTheSettingsExample(t *testing.T) {
 			case "PreToolUse":
 				require.Empty(t, group.Matcher, "the gate reads every tool call")
 			case "PostToolUse":
-				require.Equal(t, strings.Join(append(slices.Clone(editorTools), "Bash"), "|"), group.Matcher,
+				require.Equal(t, strings.Join(append(slices.Clone(claudeCode.editTools), claudeCode.shellTool), "|"), group.Matcher,
 					"the tools the hook is called for are the tools touchedPaths reads, and Bash")
 			}
 			for _, h := range group.Hooks {
