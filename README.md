@@ -54,7 +54,7 @@ claude plugin marketplace add bellek-si/bellek
 claude plugin install bellek@bellek --scope user
 ```
 
-In [Omp](docs/omp.md):
+In [Omp](docs/omp.md) 18.3.2 or later:
 
 ```bash
 omp plugin marketplace add bellek-si/bellek

@@ -128,6 +128,18 @@ func TestPluginPackageNamesTheOmpExtension(t *testing.T) {
 	}
 }
 
+func TestDocsNameTheOldestOmp(t *testing.T) {
+	extension, err := os.ReadFile(filepath.Join(repoRoot, "plugin", "omp", "bellek.js"))
+	require.NoError(t, err)
+	oldest := regexp.MustCompile(`const OLDEST_OMP = '([\d.]+)'`).FindSubmatch(extension)
+	require.NotNil(t, oldest)
+	for _, path := range []string{"README.md", "docs/omp.md"} {
+		doc, err := os.ReadFile(filepath.Join(repoRoot, path))
+		require.NoError(t, err)
+		require.Contains(t, string(doc), string(oldest[1])+" or later", path)
+	}
+}
+
 func TestPluginSkillDescribesWhenToReadAndWrite(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(repoRoot, "plugin", "skills", "bellek", "SKILL.md"))
 	require.NoError(t, err)

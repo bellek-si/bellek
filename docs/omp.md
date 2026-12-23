@@ -4,6 +4,8 @@ The Bellek plugin works in [Omp](https://github.com/can1357/oh-my-pi) too. An Om
 
 ## Setup
 
+You need Omp 18.3.2 or later. `omp --version` prints your version, and `omp update` installs the latest.
+
 1. Install `bellek` and run `bellek login`, see the [README](../README.md#quick-start). Omp reads no `env` block of Claude Code, so for a key from the API keys page export `BELLEK_TOKEN` in the shell that starts Omp.
 2. Install the plugin:
 
@@ -35,7 +37,8 @@ Omp has no hook settings file. `plugin/package.json` names an extension, `plugin
 - A subagent starts no session. Its edits and memories are recorded under the session of its main agent.
 - The session name is the one Omp shows. The transcript is not read.
 - Sessions, recall markers and snapshots are kept in `BELLEK_STATE_DIR/omp`. The spool and the memory markers are shared with Claude Code.
-- When `bellek` is missing or exits with an error, Omp shows one warning per session and goes on. A missing API key shows none: run `bellek doctor` to check.
+- Before 18.20.1, Omp does not tell the plugin about `/clear`. The session is still recorded, but the briefing comes back only with a compaction, or when you start, resume or branch a session.
+- When `bellek` is missing or exits with an error, or Omp is too old, Omp shows one warning per run and goes on. A missing API key shows none: run `bellek doctor` to check.
 
 `omp --resume <id>` opens a recorded session again. The session page at [bellek.si](https://bellek.si) shows the command.
 
