@@ -22,36 +22,43 @@ const (
 )
 
 type hookState struct {
-	root string
-	now  func() time.Time
-	seq  uint32
+	root       string
+	harnessDir string
+	now        func() time.Time
+	seq        uint32
 }
 
-func defaultHookState() *hookState {
+func defaultHookState(harnessDir string) *hookState {
+	s := newHookState(stateRoot())
+	s.harnessDir = harnessDir
+	return s
+}
+
+func stateRoot() string {
 	if d := os.Getenv("BELLEK_STATE_DIR"); d != "" {
-		return newHookState(d)
+		return d
 	}
 	base := os.Getenv("XDG_STATE_HOME")
 	if base == "" {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".local", "state")
 	}
-	return newHookState(filepath.Join(base, "bellek"))
+	return filepath.Join(base, "bellek")
 }
 
 func newHookState(root string) *hookState {
 	return &hookState{root: root, now: func() time.Time { return time.Now().UTC() }}
 }
 
-func (s *hookState) sessions() string { return filepath.Join(s.root, "sessions") }
+func (s *hookState) sessions() string { return filepath.Join(s.root, s.harnessDir, "sessions") }
 
 func (s *hookState) spool() string { return filepath.Join(s.root, "spool") }
 
 func (s *hookState) memory() string { return filepath.Join(s.root, "memory") }
 
-func (s *hookState) recall() string { return filepath.Join(s.root, "recall") }
+func (s *hookState) recall() string { return filepath.Join(s.root, s.harnessDir, "recall") }
 
-func (s *hookState) bash() string { return filepath.Join(s.root, "bash") }
+func (s *hookState) bash() string { return filepath.Join(s.root, s.harnessDir, "bash") }
 
 func (s *hookState) path(harnessID string) (string, bool) {
 	if harnessID == "" || strings.ContainsAny(harnessID, "/\\") || strings.Contains(harnessID, "..") {

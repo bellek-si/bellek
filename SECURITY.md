@@ -8,7 +8,7 @@ Say what you found, how to reproduce it and what it lets someone do. We reply to
 
 ## What is in scope
 
-This repository is the Bellek client: the `bellek` command, the Claude Code plugin and the hook settings. It runs on your machine and sends what your coding sessions do to the Bellek server you point it at.
+This repository is the Bellek client: the `bellek` command, the plugin for Claude Code and Omp, and the hook settings. It runs on your machine and sends what your coding sessions do to the Bellek server you point it at.
 
 Report anything that lets the client:
 

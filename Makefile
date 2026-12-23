@@ -51,8 +51,12 @@ dep: ## Tidy and verify the Go modules
 	@$(GO) mod verify
 
 .PHONY: test
-test: ## Run the tests with the race detector
+test: extension-test ## Run the tests with the race detector, and the tests of the Omp extension
 	@$(GO) test -race -cover ./...
+
+.PHONY: extension-test
+extension-test: ## Run the tests of the Omp extension, which need Node
+	@node --test hooks/omp/bellek.test.mjs
 
 .PHONY: lint
 lint: ## Check formatting, then run golangci-lint when installed, else go vet
@@ -123,10 +127,12 @@ version-format:
 version-tagged: version-format
 	@git rev-parse -q --verify "refs/tags/$(VERSION)" >/dev/null || { echo "no tag $(VERSION): tag the release commit first"; exit 1; }
 
+PLUGIN_MANIFESTS := plugin/.claude-plugin/plugin.json plugin/package.json
+
 .PHONY: plugin-version
-plugin-version: version-format ## Write VERSION, a release tag, into the plugin manifest
-	@sed -i.bak -E 's/"version": "[^"]*"/"version": "$(VERSION)"/' plugin/.claude-plugin/plugin.json
-	@rm plugin/.claude-plugin/plugin.json.bak
+plugin-version: version-format ## Write VERSION, a release tag, into the plugin manifests
+	@sed -i.bak -E 's/"version": "[^"]*"/"version": "$(VERSION)"/' $(PLUGIN_MANIFESTS)
+	@rm $(addsuffix .bak,$(PLUGIN_MANIFESTS))
 
 .PHONY: github-release
 github-release: version-tagged ## Create the GitHub release of an existing tag, refused when the plugin manifest names another version

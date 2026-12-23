@@ -756,9 +756,9 @@ func TestDefaultHookStateDirectory(t *testing.T) {
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
-			require.Equal(t, tt.want, defaultHookState().root)
-			require.Equal(t, filepath.Join(tt.want, "sessions"), defaultHookState().sessions())
-			require.Equal(t, filepath.Join(tt.want, "spool"), defaultHookState().spool())
+			require.Equal(t, tt.want, defaultHookState("").root)
+			require.Equal(t, filepath.Join(tt.want, "sessions"), defaultHookState("").sessions())
+			require.Equal(t, filepath.Join(tt.want, "spool"), defaultHookState("").spool())
 		})
 	}
 }

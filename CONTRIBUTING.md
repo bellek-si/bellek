@@ -9,10 +9,10 @@ Bug reports and pull requests are welcome.
 
 ## Working on the code
 
-You need Go, the version in `go.mod`, and git.
+You need Go, the version in `go.mod`, Node for the tests of the Omp extension, and git.
 
 ```bash
-make test    # the tests, with the race detector
+make test    # the Go tests, with the race detector, and the Omp extension tests
 make lint    # gofmt, then golangci-lint when it is installed, else go vet
 make ci      # both, as CI runs them
 make build   # dist/bellek for this machine

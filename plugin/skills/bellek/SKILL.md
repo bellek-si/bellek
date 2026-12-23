@@ -5,7 +5,7 @@ description: Bellek is the shared memory of this project. Use it before touching
 
 # Bellek
 
-The Bellek hooks run on their own. They start the session, record every prompt, every file an edit tool changes and every closing message, and end the session when Claude Code does. The briefing arrives with the session start context, prefixed "Bellek briefing for session". The session id in that prefix and in the per prompt context line is the `sessionId` a tool asks for.
+The Bellek hooks run on their own. They start the session, record every prompt, every file an edit tool changes and every closing message, and end the session when the agent does. The briefing arrives with the session start context, prefixed "Bellek briefing for session". The session id in that prefix and in the per prompt context line is the `sessionId` a tool asks for.
 
 ## Track the work
 
@@ -18,7 +18,8 @@ The Bellek hooks run on their own. They start the session, record every prompt, 
 
 ## Read before you act
 
-- Read Bellek before you answer, plan or edit: the briefing lists titles only. Until the session calls `memory_search`, `memory_get`, `task_claim` or `task_next`, the hooks refuse every tool call but the other Bellek tools, `ToolSearch` and `Skill`, and send a finished turn back once.
+- Read Bellek before you answer, plan or edit: the briefing lists titles only. Until the session calls `memory_search`, `memory_get`, `task_claim` or `task_next`, the hooks refuse every tool call but the other Bellek tools, and in Claude Code `ToolSearch` and `Skill`, and send a finished turn back once.
+- In Omp the Bellek tools may be commands inside `bash`, named `mcp__<server>_memory_search` and so on. `--help` after a name shows its flags.
 - `memory_search` with `q` before touching a task or a file, and first of all when the user points at earlier work. Search with one or two of the user's own words, not a guess at a tool or product name: every extra word narrows the search. A word also matches its plural and verb forms. When no record holds every word, the hits hold some of the words, and the result names the words nothing holds and the other projects that answer; read one of those with `projectKey`. Try other words before you conclude nothing is recorded. It searches this project, then every scope you read: your own `global`, your teams' `team-<key>` and the `org`, whose hits read `(kind, <scope>)`. Each hit brings up to three neighbors: tasks first, then decisions, notes and, behind a task or session hit, files.
 - `memory_get` with a `key`, and its `kind` unless it is a task, for one task, note, decision, session or artifact in full, with the titles of its neighbors and its recent events. A search hit carries only a snippet, so read the hit you need with `memory_get`.
 - A prompt's context line may end with "Related:" and a few tasks, decisions or notes Bellek found for that prompt. Read them with `memory_get` before you look anywhere else.
@@ -31,7 +32,7 @@ The Bellek hooks run on their own. They start the session, record every prompt, 
 ## Reach another session
 
 - The briefing's active sessions section lists the other agent sessions seen within the lease TTL, with key, agent id, branch and focus. "Sessions on what you follow" lists the live sessions of other projects that read or hold what you follow.
-- A live Claude Code peer on this machine is reached with Claude Code's own `SendMessage` by its name, which the briefing shows next to its key.
+- When you are Claude Code yourself, a live Claude Code peer on this machine is reached with your own `SendMessage` by its name, which the briefing shows next to its key.
 - Any other session, on any machine or harness and in any project you read, is reached with `memory_signal` to its session key, in at most 200 characters. A signal of any kind arrives in that session's context on its next prompt, at most three per prompt and each cut at 200 characters, not counting the "On ..." lead described below, or in its next briefing.
 - To reach the live sessions that follow a task, decision or note, send `memory_signal` to its id or key, or to the `address` from `memory_get`. For a task this includes the sessions that worked on it, and those that hold or focus a child or dependent task. Each gets "On task <id>: <message>" or "On decision <key>: <message>", with the project after the id when it is another one, and the signal joins the timeline. For another project, use the task id, or `<project key>/<key>` for any other key. A private note takes no signal, and only an admin of that team or org signals the followers of its rules.
 - Signal without waiting for the user only when your work changes what another session depends on, or you need an answer only it has. An edit to the node already reaches its followers, so do not repeat it. Send one signal per matter, to the narrowest target, with no secrets, personal data or content the receiver may not read.
@@ -47,4 +48,4 @@ The Bellek hooks run on their own. They start the session, record every prompt, 
 - `task_claim` with `action` `release` only to drop a task without finishing it or handing it off.
 - `memory_signal` to message another session or the followers of a task, decision or note, see above.
 
-`session_start` and `session_end` exist for clients without the hooks. Do not call them from Claude Code; the hooks start and end the session.
+`session_start` and `session_end` exist for clients without the hooks. Do not call them from Claude Code or Omp; the hooks start and end the session.

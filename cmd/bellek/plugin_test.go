@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -90,6 +91,32 @@ func TestPluginManifestAndServer(t *testing.T) {
 	require.Equal(t, "bellek", marketplace.Name)
 	require.Len(t, marketplace.Plugins, 1)
 	require.Equal(t, "./plugin", marketplace.Plugins[0].Source)
+}
+
+func TestPluginPackageNamesTheOmpExtension(t *testing.T) {
+	var manifest, pkg struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+		Omp     struct {
+			Extensions []string `json:"extensions"`
+		} `json:"omp"`
+	}
+	readJSON(t, "plugin/.claude-plugin/plugin.json", &manifest)
+	readJSON(t, "plugin/package.json", &pkg)
+	require.Equal(t, manifest.Name, pkg.Name)
+	require.Equal(t, manifest.Version, pkg.Version, "make plugin-version writes both")
+	require.Equal(t, []string{"./omp/bellek.js"}, pkg.Omp.Extensions)
+
+	raw, err := os.ReadFile(filepath.Join(repoRoot, "plugin", pkg.Omp.Extensions[0]))
+	require.NoError(t, err)
+	require.Contains(t, string(raw), "['hook', '--harness', '"+omp.kind+"', event]")
+	require.Contains(t, string(raw), "const SHELL = '"+omp.shellTool+"'")
+	require.Contains(t, string(raw), "new Set(['"+strings.Join(omp.editTools, "', '")+"'])")
+	calls := regexp.MustCompile(`hook\('([a-z-]+)'`).FindAllStringSubmatch(string(raw), -1)
+	require.NotEmpty(t, calls)
+	for _, call := range calls {
+		require.Contains(t, hookEvents, call[1])
+	}
 }
 
 func TestPluginSkillDescribesWhenToReadAndWrite(t *testing.T) {

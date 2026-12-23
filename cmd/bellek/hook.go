@@ -45,6 +45,7 @@ type hookInput struct {
 	ToolInput            json.RawMessage `json:"tool_input"`
 	LastAssistantMessage string          `json:"last_assistant_message"`
 	TranscriptPath       string          `json:"transcript_path"`
+	SessionName          string          `json:"session_name"`
 	AgentID              string          `json:"agent_id"`
 	StopHookActive       bool            `json:"stop_hook_active"`
 }
@@ -137,7 +138,7 @@ func newHookRunner(h *harness, a *app, out io.Writer, budget time.Duration) *hoo
 	return &hookRunner{
 		harness: h,
 		api:     a.client(client.WithTimeout(budget)),
-		state:   defaultHookState(),
+		state:   defaultHookState(h.stateDir),
 		cfg:     a.cfg,
 		out:     out,
 		logf:    func(event, format string, args ...any) { a.log.Warnw(fmt.Sprintf(format, args...), "event", event) },
@@ -246,7 +247,7 @@ func (r *hookRunner) sessionStart(ctx context.Context, in hookInput) error {
 	}
 	r.drain(ctx)
 	r.state.PruneSnapshots()
-	if r.cfg.Captures("memory") {
+	if r.syncsMemory() {
 		r.walkMemory(ctx, id, in.Cwd)
 	}
 	return nil
@@ -428,7 +429,7 @@ func (r *hookRunner) toolUse(ctx context.Context, in hookInput) error {
 	if !ok {
 		return nil
 	}
-	if r.cfg.Captures("memory") {
+	if r.syncsMemory() {
 		if paths := r.harness.memoryPaths(in.ToolInput, r.memory.isMemoryFile); len(paths) > 0 {
 			r.drain(ctx)
 			for _, p := range paths {
@@ -459,6 +460,10 @@ func (r *hookRunner) toolUse(ctx context.Context, in hookInput) error {
 		return nil
 	}
 	return r.recallFiles(in.SessionID, items)
+}
+
+func (r *hookRunner) syncsMemory() bool {
+	return r.harness.claudeMemory && r.cfg.Captures("memory")
 }
 
 func (r *hookRunner) recallFiles(harnessID string, items []api.Artifact) error {
@@ -500,7 +505,7 @@ func (r *hookRunner) stop(ctx context.Context, in hookInput) error {
 }
 
 func (r *hookRunner) sendProgress(ctx context.Context, event string, id uuid.UUID, in hookInput, message string) error {
-	name := redact.Text(r.harness.sessionName(in.TranscriptPath), 0)
+	name := redact.Text(r.harness.sessionName(in), 0)
 	if name == r.state.LoadName(in.SessionID) {
 		name = ""
 	}
