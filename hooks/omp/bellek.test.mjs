@@ -311,6 +311,17 @@ test('a missing client warns once and stops nothing', async () => {
   assert.deepEqual(s.notices, ['Bellek: the bellek command is not installed, so this session is not recorded.'])
 })
 
+test('an Omp too old for the extension asks for an update once, records nothing and stops nothing', async () => {
+  const s = session()
+  delete s.ctx.agent
+  await s.emit('session_start')
+  assert.equal(await s.emit('before_agent_start', { reason: 'prompt', prompt: 'x' }), undefined)
+  assert.equal(await s.emit('tool_call', bash('ls')), undefined)
+  assert.equal(await s.emit('session_stop', { last_assistant_message: undefined, stop_hook_active: false }), undefined)
+  assert.deepEqual(s.notices, ['Bellek: Omp is too old, so this session is not recorded. Update Omp to 18.3.2 or later.'])
+  assert.deepEqual(calls(), [])
+})
+
 test('a client that fails before it reads its input warns once and stops nothing', async () => {
   writeFileSync(join(dir, 'bellek'), '#!/bin/sh\nexec 0<&-\necho "unknown harness" >&2\necho "Usage:" >&2\nexit 1\n')
   const s = session()

@@ -54,7 +54,7 @@ claude plugin marketplace add bellek-si/bellek
 claude plugin install bellek@bellek --scope user
 ```
 
-In [Omp](docs/omp.md):
+In [Omp](docs/omp.md) 18.3.2 or later:
 
 ```bash
 omp plugin marketplace add bellek-si/bellek
@@ -103,7 +103,14 @@ claude plugin marketplace update bellek
 claude plugin update bellek@bellek
 ```
 
-Restart Claude Code so running sessions pick up the new hooks. Your API key and settings stay as they are. To check the result:
+In Omp:
+
+```bash
+omp plugin marketplace update bellek
+omp plugin upgrade bellek@bellek
+```
+
+Restart the agent so running sessions pick up the new hooks. From v0.12.0 `bellek` refuses the hooks of an older plugin, which do not name the agent, and says so on stderr: upgrade the plugin too, and add `--harness claudeCode` to hooks you keep in a settings file. A v0.12.0 plugin with an older `bellek` fails with `unknown flag: --harness`: upgrade `bellek`. With either mismatch the hooks record nothing until both are v0.12.0 or later and the agent is restarted. Your API key and settings stay as they are. To check the result:
 
 ```bash
 bellek version
@@ -116,7 +123,7 @@ bellek doctor
 
 | Command | What it does |
 |---|---|
-| `bellek hook <event>` | The Claude Code hook entry point. Reads the event JSON on stdin. The plugin runs it, you do not |
+| `bellek hook --harness <name> <event>` | The hook entry point of `claudeCode` and `omp`. Reads the event JSON on stdin. The plugin runs it, you do not |
 | `bellek mcp` | Serves the Bellek MCP tools over stdio by forwarding them to the server |
 | `bellek doctor` | Checks the server, the key and the versions. For a workspace admin, also prints the database counts |
 | `bellek export --project K --out DIR` | Writes a project to markdown files |

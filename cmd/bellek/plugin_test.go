@@ -49,12 +49,21 @@ func TestPluginHooksMatchTheSettingsExample(t *testing.T) {
 			}
 			for _, h := range group.Hooks {
 				require.Equal(t, "command", h.Type)
-				require.True(t, strings.HasPrefix(h.Command, "bellek hook "), h.Command)
-				require.Contains(t, hookEvents, strings.TrimPrefix(h.Command, "bellek hook "))
+				name, ok := strings.CutPrefix(h.Command, "bellek hook --harness "+claudeCode.kind+" ")
+				require.True(t, ok, h.Command)
+				require.Contains(t, hookEvents, name)
 				require.Equal(t, 5, h.Timeout)
 			}
 		}
 	}
+}
+
+func TestHooksDocShowsTheSettingsExample(t *testing.T) {
+	example, err := os.ReadFile(filepath.Join(repoRoot, "hooks", "claude-code", "settings.example.json"))
+	require.NoError(t, err)
+	doc, err := os.ReadFile(filepath.Join(repoRoot, "docs", "hooks.md"))
+	require.NoError(t, err)
+	require.Contains(t, string(doc), "```json\n"+string(example)+"```", "docs/hooks.md shows the block users copy")
 }
 
 func TestPluginManifestAndServer(t *testing.T) {
@@ -116,6 +125,18 @@ func TestPluginPackageNamesTheOmpExtension(t *testing.T) {
 	require.NotEmpty(t, calls)
 	for _, call := range calls {
 		require.Contains(t, hookEvents, call[1])
+	}
+}
+
+func TestDocsNameTheOldestOmp(t *testing.T) {
+	extension, err := os.ReadFile(filepath.Join(repoRoot, "plugin", "omp", "bellek.js"))
+	require.NoError(t, err)
+	oldest := regexp.MustCompile(`const OLDEST_OMP = '([\d.]+)'`).FindSubmatch(extension)
+	require.NotNil(t, oldest)
+	for _, path := range []string{"README.md", "docs/omp.md"} {
+		doc, err := os.ReadFile(filepath.Join(repoRoot, path))
+		require.NoError(t, err)
+		require.Contains(t, string(doc), string(oldest[1])+" or later", path)
 	}
 }
 

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
+const OLDEST_OMP = '18.3.2'
 const HOOK_TIMEOUT = 5000
 const SHUTDOWN_TIMEOUT = 1800
 const TYPE = 'bellek'
@@ -128,6 +129,7 @@ export default function bellek(pi) {
   const on = (event, handler) =>
     pi.on(event, async (payload, ctx) => {
       try {
+        if (!ctx.agent) return warn(ctx, `Omp is too old, so this session is not recorded. Update Omp to ${OLDEST_OMP} or later.`)
         return await handler(payload, ctx)
       } catch (error) {
         warn(ctx, String(error?.message ?? error))
