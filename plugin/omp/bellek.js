@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process'
-import { resolve } from 'node:path'
+import { readdir } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 
 const HOOK_TIMEOUT = 5000
 const SHUTDOWN_TIMEOUT = 1800
 const TYPE = 'bellek'
 const SHELL = 'bash'
 const EDITS = new Set(['edit', 'write', 'apply_patch'])
+const MEMORY = new Set(['learn', 'retain'])
 
 // Omp loads the extension again for every subagent but keeps this module, so a subagent
 // finds the session of its main agent here, by the folder both keep their files in.
@@ -30,6 +32,25 @@ function editedPaths(event, cwd) {
   let paths = files.filter((file) => !file.isError).flatMap((file) => [file.path, file.move, file.sourcePath, file.resolvedPath]).filter(Boolean)
   if (paths.length === 0 && !event.isError) paths = event.input.paths ?? [event.input.path]
   return paths.filter((path) => typeof path === 'string' && !path.includes('://')).map((path) => resolve(cwd, path))
+}
+
+// Omp's own helpers find its memory, so a version without them syncs no file.
+async function memoryOf(cwd, settings) {
+  try {
+    const [{ lookup }, { getMemoryRoot }, { getAgentDir, getMemoriesDir }] = await Promise.all([
+      import('@oh-my-pi/pi-coding-agent/config/registry'),
+      import('@oh-my-pi/pi-coding-agent/memories'),
+      import('@oh-my-pi/pi-utils'),
+    ])
+    const backend = lookup('memory.backend').get(settings)
+    if (backend === 'local') return { backend, files: [join(getMemoryRoot(getAgentDir(), cwd), 'learned.md')] }
+    if (backend !== 'sharpshooter') return { backend, files: [] }
+    const root = join(getMemoriesDir(getAgentDir()), 'sharpshooter')
+    const bank = (await readdir(root)).find((name) => name.endsWith(`-${Bun.hash(resolve(cwd)).toString(36)}`))
+    return { backend, files: bank ? ['architecture.md', 'product.md', 'style.md'].map((name) => join(root, bank, name)) : [] }
+  } catch {
+    return { files: [] }
+  }
 }
 
 export default function bellek(pi) {
@@ -79,6 +100,11 @@ export default function bellek(pi) {
     return text
   }
 
+  const syncFiles = async (ctx, who) => {
+    const { files } = await memoryOf(ctx.cwd, pi.pi.settings)
+    if (files.length > 0) await hook('memory', ctx, { ...who, memory_files: files })
+  }
+
   const start = (ctx, source) => {
     const left = { session_id: id, cwd }
     id = ctx.sessionManager.getSessionId()
@@ -95,6 +121,7 @@ export default function bellek(pi) {
       .then((answer) => {
         pending = context(answer)
       })
+    if (source !== 'compact' && source !== 'clear') ready.then(() => syncFiles(ctx, now)).catch((error) => warn(ctx, error.message))
   }
 
   // An error in a tool_call handler blocks the tool, and Bellek must never stop the work.
@@ -182,6 +209,11 @@ export default function bellek(pi) {
       const paths = event.toolName === SHELL ? [] : editedPaths(event, ctx.cwd)
       const answer = await hook('tool-use', ctx, { ...who, tool_name: event.toolName, tool_use_id: callId(event), tool_input: { paths } })
       texts.push(context(answer))
+    }
+    if (who.session_id && MEMORY.has(event.toolName) && !event.isError) {
+      const { backend, files } = await memoryOf(ctx.cwd, pi.pi.settings)
+      const { memory: content, context, scope, items = [{ content, context, scope }] } = event.input
+      await hook('memory', ctx, { ...who, ...(backend === 'local' ? { memory_files: files } : { memories: items }) })
     }
     const text = texts.filter(Boolean).join('\n\n')
     return text ? { content: [...event.content, { type: 'text', text }] } : undefined

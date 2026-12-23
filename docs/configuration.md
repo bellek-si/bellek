@@ -1,12 +1,12 @@
 # Configuration
 
-`bellek` reads its settings from the environment. The one thing it reads from a file is the key [`bellek login`](#login) stored, and only when `BELLEK_TOKEN` is unset, so a key Claude Code passes always decides the workspace. Set the variables in the `env` of `~/.claude/settings.json`, or in a repository's untracked `.claude/settings.local.json`.
+`bellek` reads its settings from the environment. The one thing it reads from a file is the key [`bellek login`](#login) stored, and only when `BELLEK_TOKEN` is unset, so a key the agent passes always decides the workspace. For Claude Code, set the variables in the `env` of `~/.claude/settings.json`, or in a repository's untracked `.claude/settings.local.json`. For Omp, export them in the shell that starts it.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `BELLEK_TOKEN` | the key `bellek login` stored | An API key, which starts with `bk_`. Required when no login is stored |
 | `BELLEK_URL` | `https://bellek.si` | The server |
-| `BELLEK_CAPTURE` | `prompts,files,progress,memory` | What the hooks record. Empty turns these four off; session start, location, the checkpoint note and session end still run, see [privacy.md](privacy.md) |
+| `BELLEK_CAPTURE` | `prompts,files,progress,memory` | What the hooks record. `memory` is the memory of Claude Code and of [Omp](omp.md#memory-sync). Empty turns these four off; session start, location, the checkpoint note and session end still run, see [privacy.md](privacy.md) |
 | `BELLEK_CAPTURE_IGNORE` | `.env*,*.pem,*.key,*lock*,id_rsa*,id_dsa*,id_ecdsa*,id_ed25519*,.netrc,.npmrc,.pypirc,credentials,*credentials.json,.git-credentials` | Path globs the hooks never record. Empty ignores nothing |
 | `BELLEK_MEMORY_DIRS` | empty | Extra Claude Code memory folders to sync, comma separated |
 | `BELLEK_RECALL` | `briefing,prompt,files,gate` | What the hooks put in front of the model. `gate` refuses other tool calls until the session has read Bellek, see [hooks.md](hooks.md#the-gate). Empty turns all four off |

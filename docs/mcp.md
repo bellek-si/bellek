@@ -4,7 +4,7 @@ Bellek serves its twelve operations as MCP tools over HTTP at `/mcp`. `bellek mc
 
 ## Claude Code over stdio
 
-The Bellek plugin installs the server together with the hooks, see [hooks.md](hooks.md). Without the plugin, add a `.mcp.json` to the project you are working in:
+The Bellek plugin installs the server together with the hooks, see [hooks.md](hooks.md). In [Omp](omp.md) it does the same. Without the plugin, add a `.mcp.json` to the project you are working in:
 
 ```json
 {
