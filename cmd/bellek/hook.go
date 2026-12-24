@@ -109,6 +109,10 @@ var hookCmd = &cobra.Command{
 		a, err := newAppWith(stderrLogger)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "bellek hook:", err)
+			if args[0] == "session-start" && slices.Contains(config.Recall(), "briefing") {
+				r := &hookRunner{out: cmd.OutOrStdout()}
+				_ = r.answer("SessionStart", api.OneLine(fmt.Sprintf("Bellek cannot start, so this session is not recorded: %v. Tell the user, who has to restart the agent after the fix.", err)))
+			}
 			return nil
 		}
 		defer a.close()

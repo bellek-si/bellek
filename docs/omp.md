@@ -38,7 +38,8 @@ Omp has no hook settings file. `plugin/package.json` names an extension, `plugin
 - The session name is the one Omp shows. The transcript is not read.
 - Sessions, recall markers and snapshots are kept in `BELLEK_STATE_DIR/omp`. The spool and the memory markers are shared with Claude Code.
 - Before 18.20.1, Omp does not tell the plugin about `/clear`. The session is still recorded, but the briefing comes back only with a compaction, or when you start, resume or branch a session.
-- When `bellek` is missing or exits with an error, or Omp is too old, Omp shows one warning per run and goes on. A missing API key shows none: run `bellek doctor` to check.
+- When `bellek` is missing or exits with an error, or Omp is too old, Omp shows one warning per run and goes on. When a setting is wrong or the API key is missing, the model gets a line that says so with your first prompt, see [hooks.md](hooks.md#what-the-model-sees).
+- Omp loads the `.env` file of the folder it starts in, so a `BELLEK_TOKEN` in that file reaches the hooks and wins over the stored login.
 
 `omp --resume <id>` opens a recorded session again. The session page at [bellek.si](https://bellek.si) shows the command.
 
