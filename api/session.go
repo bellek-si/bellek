@@ -51,8 +51,8 @@ type SessionLocationInput struct {
 type PromptInput struct {
 	Message    string      `json:"message"`
 	AckSignals []uuid.UUID `json:"ackSignals,omitempty"`
-	// RequestID is made once per capture and sent again on every resend, so
-	// the server stores the capture once per session. An older server ignores it.
+	// RequestID is the same on every send of one capture, so the server stores
+	// the capture once per session.
 	RequestID uuid.UUID `json:"requestId,omitzero"`
 }
 
