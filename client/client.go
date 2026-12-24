@@ -99,12 +99,12 @@ func (c *Client) Briefing(ctx context.Context, id uuid.UUID, maxTokens int) (*ap
 	return call[api.Briefing](ctx, c, http.MethodGet, "/v1/briefing"+q, nil)
 }
 
-func (c *Client) Prompt(ctx context.Context, id uuid.UUID, message string, ack []uuid.UUID) (*api.PromptResult, error) {
-	return call[api.PromptResult](ctx, c, http.MethodPost, "/v1/sessions/"+id.String()+"/prompt", api.PromptInput{Message: message, AckSignals: ack})
+func (c *Client) Prompt(ctx context.Context, id uuid.UUID, in api.PromptInput) (*api.PromptResult, error) {
+	return call[api.PromptResult](ctx, c, http.MethodPost, "/v1/sessions/"+id.String()+"/prompt", in)
 }
 
-func (c *Client) Artifacts(ctx context.Context, id uuid.UUID, paths []string) ([]api.Artifact, error) {
-	out, err := call[api.ArtifactsResult](ctx, c, http.MethodPost, "/v1/sessions/"+id.String()+"/artifacts", api.ArtifactsInput{Paths: paths})
+func (c *Client) Artifacts(ctx context.Context, id uuid.UUID, in api.ArtifactsInput) ([]api.Artifact, error) {
+	out, err := call[api.ArtifactsResult](ctx, c, http.MethodPost, "/v1/sessions/"+id.String()+"/artifacts", in)
 	if err != nil {
 		return nil, err
 	}

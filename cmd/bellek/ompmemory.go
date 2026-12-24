@@ -68,6 +68,7 @@ func ompNote(id uuid.UUID, key, title, memoryType, body string) api.NoteInput {
 	return api.NoteInput{
 		SessionID: id, Key: key, Kind: api.KindNote, Title: title, Body: body,
 		Tags: []string{"memory", memoryType}, Props: map[string]any{"source": api.OmpMemorySource, "memoryType": memoryType},
+		RequestID: uuid.New(),
 	}
 }
 

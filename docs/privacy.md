@@ -21,7 +21,7 @@
 | `session-end` | `POST /v1/sessions/:id/progress` | `git diff --stat` of the checkout, when it shows changes, and the name of the session when it changed |
 | `session-end` | `POST /v1/sessions/:id/end` | Why the session ended, such as `clear` or `logout` |
 
-`BELLEK_CAPTURE` turns the prompt, file, progress and memory requests off one by one; the session start, location, checkpoint and end requests always run. A prompt, file, progress, checkpoint or memory request that fails waits in the spool on your disk, `BELLEK_STATE_DIR/spool`, for at most seven days, and a later hook sends it. A Claude Code memory file that fails at session start and a memory file of Omp do not wait there: the next sync reads the file again.
+`BELLEK_CAPTURE` turns the prompt, file, progress and memory requests off one by one; the session start, location, checkpoint and end requests always run. A prompt, file, closing message, checkpoint or memory request that fails waits in the spool on your disk, `BELLEK_STATE_DIR/spool`, for at most seven days, and a later hook sends it. Each of these requests also carries a `requestId`, a random uuid that lets the server store a request sent twice only once. The final diff at session end carries none and is not sent again. A Claude Code memory file that fails at session start and a memory file of Omp do not wait there: the next sync reads the file again.
 
 A git repository without a remote is recorded too, and there is no setting to stop it. The hooks or the bridge write a random uuid to its git config as `bellek.repoId` and send it as `repoId`, with `repoName`, the folder name of its main worktree, redacted. No other part of the path is sent. A folder outside any git repository is not recorded.
 

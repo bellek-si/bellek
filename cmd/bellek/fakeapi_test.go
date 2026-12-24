@@ -27,6 +27,7 @@ type fakeAPI struct {
 	noteLog    []api.NoteInput
 	sent       []string
 	promptAcks [][]uuid.UUID
+	requestIDs []uuid.UUID
 	calls      []string
 
 	down      bool
@@ -153,6 +154,7 @@ func (a *fakeAPI) SessionLocation(_ context.Context, id uuid.UUID, in api.Sessio
 }
 
 func (a *fakeAPI) Note(_ context.Context, in api.NoteInput) (*api.Node, error) {
+	a.requestIDs = append(a.requestIDs, in.RequestID)
 	if err := a.fail("Note"); err != nil {
 		return nil, err
 	}
@@ -173,18 +175,19 @@ func (a *fakeAPI) Note(_ context.Context, in api.NoteInput) (*api.Node, error) {
 	return &api.Node{ID: uuid.New(), Kind: cmp.Or(in.Kind, api.KindNote), Key: in.Key, Title: in.Title}, nil
 }
 
-func (a *fakeAPI) Prompt(_ context.Context, id uuid.UUID, message string, ack []uuid.UUID) (*api.PromptResult, error) {
+func (a *fakeAPI) Prompt(_ context.Context, id uuid.UUID, in api.PromptInput) (*api.PromptResult, error) {
+	a.requestIDs = append(a.requestIDs, in.RequestID)
 	if err := a.fail("Prompt"); err != nil {
 		return nil, err
 	}
-	a.sent = append(a.sent, "prompt:"+message)
-	a.promptAcks = append(a.promptAcks, ack)
+	a.sent = append(a.sent, "prompt:"+in.Message)
+	a.promptAcks = append(a.promptAcks, in.AckSignals)
 	s, err := a.live(id)
 	if err != nil {
 		return nil, err
 	}
-	s.Prompts = append(s.Prompts, message)
-	s.unread = slices.DeleteFunc(s.unread, func(sig api.Signal) bool { return slices.Contains(ack, sig.ID) })
+	s.Prompts = append(s.Prompts, in.Message)
+	s.unread = slices.DeleteFunc(s.unread, func(sig api.Signal) bool { return slices.Contains(in.AckSignals, sig.ID) })
 	res := a.prompt
 	res.Turn = len(s.Prompts)
 	res.Signals = slices.Clone(s.unread)
@@ -195,24 +198,26 @@ func (a *fakeAPI) Prompt(_ context.Context, id uuid.UUID, message string, ack []
 	return &res, nil
 }
 
-func (a *fakeAPI) Artifacts(_ context.Context, id uuid.UUID, paths []string) ([]api.Artifact, error) {
+func (a *fakeAPI) Artifacts(_ context.Context, id uuid.UUID, in api.ArtifactsInput) ([]api.Artifact, error) {
+	a.requestIDs = append(a.requestIDs, in.RequestID)
 	if err := a.fail("Artifacts"); err != nil {
 		return nil, err
 	}
-	a.sent = append(a.sent, "artifacts:"+strings.Join(paths, ","))
+	a.sent = append(a.sent, "artifacts:"+strings.Join(in.Paths, ","))
 	s, err := a.live(id)
 	if err != nil {
 		return nil, err
 	}
-	s.Artifacts = append(s.Artifacts, paths)
-	items := make([]api.Artifact, 0, len(paths))
-	for _, p := range paths {
+	s.Artifacts = append(s.Artifacts, in.Paths)
+	items := make([]api.Artifact, 0, len(in.Paths))
+	for _, p := range in.Paths {
 		items = append(items, api.Artifact{Key: p, Title: p, Links: a.links[p], Sessions: a.editors[p]})
 	}
 	return items, nil
 }
 
 func (a *fakeAPI) Progress(_ context.Context, id uuid.UUID, in api.ProgressInput) error {
+	a.requestIDs = append(a.requestIDs, in.RequestID)
 	if err := a.fail("Progress"); err != nil {
 		return err
 	}
@@ -221,6 +226,7 @@ func (a *fakeAPI) Progress(_ context.Context, id uuid.UUID, in api.ProgressInput
 	if err != nil {
 		return err
 	}
+	in.RequestID = uuid.Nil
 	s.Progress = append(s.Progress, in)
 	return nil
 }

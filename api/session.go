@@ -51,6 +51,9 @@ type SessionLocationInput struct {
 type PromptInput struct {
 	Message    string      `json:"message"`
 	AckSignals []uuid.UUID `json:"ackSignals,omitempty"`
+	// RequestID is made once per capture and sent again on every resend, so
+	// the server stores the capture once per session. An older server ignores it.
+	RequestID uuid.UUID `json:"requestId,omitzero"`
 }
 
 type SignalKind string
@@ -91,7 +94,8 @@ type PromptResult struct {
 }
 
 type ArtifactsInput struct {
-	Paths []string `json:"paths"`
+	Paths     []string  `json:"paths"`
+	RequestID uuid.UUID `json:"requestId,omitzero"`
 }
 
 type SessionRef struct {
@@ -117,6 +121,7 @@ type ArtifactsResult struct {
 // ProgressInput carries a turn's closing message and, when it changed, the name the
 // harness gave the session.
 type ProgressInput struct {
-	Message string `json:"message"`
-	Name    string `json:"name,omitempty"`
+	Message   string    `json:"message"`
+	Name      string    `json:"name,omitempty"`
+	RequestID uuid.UUID `json:"requestId,omitzero"`
 }

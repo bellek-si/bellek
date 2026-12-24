@@ -236,6 +236,7 @@ type spooled struct {
 	Message   string         `json:"message,omitempty"`
 	Paths     []string       `json:"paths,omitempty"`
 	Note      *api.NoteInput `json:"note,omitempty"`
+	RequestID uuid.UUID      `json:"requestId,omitzero"`
 	At        time.Time      `json:"at"`
 }
 

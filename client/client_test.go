@@ -36,6 +36,7 @@ func TestEveryCallSendsItsMethodPathAndBody(t *testing.T) {
 	ctx := context.Background()
 	id := uuid.MustParse("01999b1a-0000-7000-8000-000000000001")
 	sid := id.String()
+	request := uuid.MustParse("01999b1a-0000-7000-8000-000000000009")
 	tests := []struct {
 		name   string
 		status int
@@ -70,7 +71,7 @@ func TestEveryCallSendsItsMethodPathAndBody(t *testing.T) {
 		{
 			"prompt", http.StatusCreated, `{"turn":2,"previousTurnFiles":1,"previousTurnNoted":false,"related":[],"signals":[],"focus":{"kind":"task","key":"auth-refresh","status":"inProgress"},"focusTurn":3}`,
 			func(t *testing.T, c *client.Client) {
-				res, err := c.Prompt(ctx, id, "fix internal/auth.go", nil)
+				res, err := c.Prompt(ctx, id, api.PromptInput{Message: "fix internal/auth.go", RequestID: request})
 				require.NoError(t, err)
 				require.Equal(t, 2, res.Turn)
 				require.Equal(t, 1, res.PreviousTurnFiles)
@@ -78,25 +79,25 @@ func TestEveryCallSendsItsMethodPathAndBody(t *testing.T) {
 				require.Equal(t, &api.Ref{Kind: api.KindTask, Key: "auth-refresh", Status: "inProgress"}, res.Focus)
 				require.Equal(t, 3, res.FocusTurn)
 			},
-			http.MethodPost, "/v1/sessions/" + sid + "/prompt", `{"message":"fix internal/auth.go"}`,
+			http.MethodPost, "/v1/sessions/" + sid + "/prompt", `{"message":"fix internal/auth.go","requestId":"` + request.String() + `"}`,
 		},
 		{
 			"artifacts", http.StatusCreated, `{"items":[{"key":"internal/auth.go","title":"internal/auth.go","links":[],"sessions":[]}]}`,
 			func(t *testing.T, c *client.Client) {
-				items, err := c.Artifacts(ctx, id, []string{"internal/auth.go"})
+				items, err := c.Artifacts(ctx, id, api.ArtifactsInput{Paths: []string{"internal/auth.go"}, RequestID: request})
 				require.NoError(t, err)
 				require.Len(t, items, 1)
 				require.Equal(t, "internal/auth.go", items[0].Key)
 				require.Empty(t, items[0].Links)
 			},
-			http.MethodPost, "/v1/sessions/" + sid + "/artifacts", `{"paths":["internal/auth.go"]}`,
+			http.MethodPost, "/v1/sessions/" + sid + "/artifacts", `{"paths":["internal/auth.go"],"requestId":"` + request.String() + `"}`,
 		},
 		{
 			"progress", http.StatusCreated, `{"id":"01999b1a-0000-7000-8000-000000000002","type":"progress","message":"rotated the token"}`,
 			func(t *testing.T, c *client.Client) {
-				require.NoError(t, c.Progress(ctx, id, api.ProgressInput{Message: "rotated the token", Name: "rotate-the-token"}))
+				require.NoError(t, c.Progress(ctx, id, api.ProgressInput{Message: "rotated the token", Name: "rotate-the-token", RequestID: request}))
 			},
-			http.MethodPost, "/v1/sessions/" + sid + "/progress", `{"message":"rotated the token","name":"rotate-the-token"}`,
+			http.MethodPost, "/v1/sessions/" + sid + "/progress", `{"message":"rotated the token","name":"rotate-the-token","requestId":"` + request.String() + `"}`,
 		},
 		{
 			"briefing", http.StatusOK, `{"markdown":"## This session\n- files: internal/auth.go\n","truncated":false}`,
@@ -110,12 +111,12 @@ func TestEveryCallSendsItsMethodPathAndBody(t *testing.T) {
 		{
 			"note", http.StatusCreated, `{"id":"01999b1a-0000-7000-8000-000000000003","kind":"note","key":"finding","title":"Finding","version":1}`,
 			func(t *testing.T, c *client.Client) {
-				note, err := c.Note(ctx, api.NoteInput{SessionID: id, Title: "Finding", Body: "ErrTokenExpired in internal/auth.go", Tags: []string{"lesson"}})
+				note, err := c.Note(ctx, api.NoteInput{SessionID: id, Title: "Finding", Body: "ErrTokenExpired in internal/auth.go", Tags: []string{"lesson"}, RequestID: request})
 				require.NoError(t, err)
 				require.Equal(t, api.KindNote, note.Kind)
 				require.Equal(t, "finding", note.Key)
 			},
-			http.MethodPost, "/v1/notes", `{"sessionId":"` + sid + `","title":"Finding","body":"ErrTokenExpired in internal/auth.go","tags":["lesson"]}`,
+			http.MethodPost, "/v1/notes", `{"sessionId":"` + sid + `","title":"Finding","body":"ErrTokenExpired in internal/auth.go","tags":["lesson"],"requestId":"` + request.String() + `"}`,
 		},
 		{
 			"import", http.StatusOK, `{"created":2,"updated":0,"unchanged":1,"links":1,"skipped":0}`,
@@ -202,15 +203,15 @@ func TestCallsReportTheErrorTheServerAnswers(t *testing.T) {
 			return err
 		}},
 		{"an empty prompt", http.StatusBadRequest, api.CodeValidation, "invalid input: message is required", func(c *client.Client) error {
-			_, err := c.Prompt(ctx, id, " ", nil)
+			_, err := c.Prompt(ctx, id, api.PromptInput{Message: " "})
 			return err
 		}},
 		{"no paths", http.StatusBadRequest, api.CodeValidation, "invalid input: paths are required", func(c *client.Client) error {
-			_, err := c.Artifacts(ctx, id, nil)
+			_, err := c.Artifacts(ctx, id, api.ArtifactsInput{})
 			return err
 		}},
 		{"a file after the session ended", http.StatusConflict, api.CodeSessionEnded, "session has ended", func(c *client.Client) error {
-			_, err := c.Artifacts(ctx, id, []string{"internal/auth.go"})
+			_, err := c.Artifacts(ctx, id, api.ArtifactsInput{Paths: []string{"internal/auth.go"}})
 			return err
 		}},
 		{"progress after the session ended", http.StatusConflict, api.CodeSessionEnded, "session has ended", func(c *client.Client) error {

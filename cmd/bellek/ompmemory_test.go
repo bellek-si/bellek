@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/bellek-si/bellek/api"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -226,8 +227,12 @@ func TestOmpMemoryIsKeptWhenTheServerIsAway(t *testing.T) {
 	in.MemoryFiles, in.Memories = nil, []ompMemory{{Content: "three"}}
 	f.api.failNotes = 1
 	require.Empty(t, f.sync(t, in))
+	first := f.api.requestIDs[len(f.api.requestIDs)-1]
+	require.NotEqual(t, uuid.Nil, first)
 	in.Memories = nil
-	require.Len(t, f.sync(t, in), 1, "a memory with no file waits in the spool")
+	replayed := f.sync(t, in)
+	require.Len(t, replayed, 1, "a memory with no file waits in the spool")
+	require.Equal(t, first, replayed[0].RequestID)
 }
 
 func TestOmpSyncCutShortGoesOnWhereItStopped(t *testing.T) {
