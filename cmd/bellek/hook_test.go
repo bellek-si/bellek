@@ -252,10 +252,132 @@ func TestHookSpoolsWhenTheServerIsDownAndDrainsLater(t *testing.T) {
 
 	f.api.down = false
 	f.run(t, "prompt", hookInput{SessionID: "c", Cwd: cwd, Prompt: "second"})
-	require.Equal(t, []string{"prompt:second", "prompt:first", "artifacts:a.go", "progress:did it"}, f.api.sent, "spooled requests follow the prompt, in order")
+	require.Equal(t, []string{"prompt:second", "prompt:first", "artifacts:a.go", "progress:did it"}, f.api.sent, "the new capture goes first, then the spool in order")
 	entries, _ = os.ReadDir(f.state.spool())
 	require.Empty(t, entries)
 	require.Equal(t, []string{"second", "first"}, f.session(t, "c").Prompts)
+}
+
+func TestHookReplaysTheSpoolOnlyWithTimeLeft(t *testing.T) {
+	f := newHookFixture(t)
+	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
+	f.api.down = true
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "queued"})
+	f.api.down = false
+	f.logs = nil
+
+	var cancel context.CancelFunc
+	f.ctx, cancel = context.WithTimeout(context.Background(), drainMinLeft/2)
+	defer cancel()
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "new"})
+	require.Equal(t, []string{"progress:new"}, f.api.sent, "the new capture is sent and the old one keeps waiting")
+	require.Empty(t, f.logs)
+
+	f.ctx = context.Background()
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "last"})
+	require.Equal(t, []string{"progress:new", "progress:last", "progress:queued"}, f.api.sent)
+}
+
+type shrinkingDeadline struct {
+	context.Context
+	left func() time.Duration
+}
+
+func (c shrinkingDeadline) Deadline() (time.Time, bool) { return time.Now().Add(c.left()), true }
+
+func TestHookStopsAReplayWhenItsTimeRunsOut(t *testing.T) {
+	f := newHookFixture(t)
+	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
+	for _, message := range []string{"one", "two"} {
+		require.NoError(t, f.state.Spool(spooled{Op: "progress", SessionID: f.session(t, "c").ID, Message: message}))
+	}
+	f.ctx = shrinkingDeadline{f.ctx, func() time.Duration {
+		if slices.Contains(f.api.sent, "progress:one") {
+			return 0
+		}
+		return time.Hour
+	}}
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "new"})
+	require.Equal(t, []string{"progress:new", "progress:one"}, f.api.sent, "every send of a replay checks the time")
+}
+
+func TestHookReplaysTheSpoolOnlyAfterItsOwnCapturesSucceed(t *testing.T) {
+	const file, memory, gone = `{"file_path":"/repo/a.go"}`, `{"file_path":"MEM/a.md"}`, `{"file_path":"MEM/gone.md"}`
+	const both = `{"file_path":"/repo/a.go","edits":[{"file_path":"MEM/a.md"}]}`
+	tests := []struct {
+		name, event, tool, input, fail string
+		want                           []string
+	}{
+		{"prompt fails", "prompt", "", "", "Prompt", []string{"Prompt"}},
+		{"checkpoint fails", "pre-compact", "", "", "Note", []string{"Note"}},
+		{"tool without a capture", "tool-use", "Read", file, "", nil},
+		{"memory file is gone", "tool-use", "Write", gone, "", nil},
+		{"memory succeeds", "tool-use", "Write", memory, "", []string{"Note", "Progress"}},
+		{"memory succeeds and file fails", "tool-use", "MultiEdit", both, "Artifacts", []string{"Note", "Artifacts"}},
+		{"memory fails and file succeeds", "tool-use", "MultiEdit", both, "Note", []string{"Note", "Artifacts"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newHookFixture(t)
+			dir := f.memoryDir(t)
+			f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
+			writeMemory(t, dir, "a", "A", "project", "2026-09-17T10:00:00.000Z", "body")
+			require.NoError(t, f.state.Spool(spooled{Op: "progress", SessionID: f.session(t, "c").ID, Message: "queued"}))
+			f.api.calls, f.api.errs[tt.fail] = nil, errUnreachable
+
+			input := json.RawMessage(strings.ReplaceAll(tt.input, "MEM", dir))
+			f.run(t, tt.event, hookInput{SessionID: "c", Cwd: "/repo", Prompt: "hello", ToolName: tt.tool, ToolInput: input})
+			require.Equal(t, tt.want, f.api.calls)
+		})
+	}
+}
+
+func TestHookSessionEndReplaysTheSpoolBeforeItEndsTheSession(t *testing.T) {
+	f := newHookFixture(t)
+	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
+	s := f.session(t, "c")
+	f.api.down = true
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "queued"})
+	f.api.down = false
+
+	f.run(t, "session-end", hookInput{SessionID: "c", Cwd: "/repo"})
+	require.Len(t, s.Progress, 2, "the server refuses a capture of an ended session")
+	require.Equal(t, "queued", s.Progress[0].Message)
+}
+
+func TestSpoolDrainKeepsAnOldEntryItIsSendingFromAnotherHook(t *testing.T) {
+	state := newHookState(t.TempDir())
+	require.NoError(t, state.Spool(spooled{Op: "prompt", SessionID: uuid.New(), Message: "old"}))
+	entries, err := os.ReadDir(state.spool())
+	require.NoError(t, err)
+	old := time.Now().Add(-2 * spoolStaleSending)
+	require.NoError(t, os.Chtimes(filepath.Join(state.spool(), entries[0].Name()), old, old))
+
+	other := newHookState(state.root)
+	sent, err := state.Drain(func(spooled) error {
+		sent, err := other.Drain(func(spooled) error { return nil })
+		require.NoError(t, err)
+		require.Zero(t, sent, "the entry is in flight, however long it waited")
+		return nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, sent)
+}
+
+func TestHookBudgetStaysUnderTheLimitOfItsHarness(t *testing.T) {
+	const claudeLimit, ompEndLimit = 5 * time.Second, 1800 * time.Millisecond
+	const handshake = 500 * time.Millisecond
+	require.Greater(t, drainMinLeft, handshake, "a replay that opens a connection can still read its answer")
+	for _, event := range hookEvents {
+		for _, h := range harnesses {
+			limit := claudeLimit
+			if h == omp && event == "session-end" {
+				limit = ompEndLimit
+			}
+			require.Less(t, hookBudget(h, event), limit, "%s %s", h.kind, event)
+			require.Greater(t, hookBudget(h, event)-drainMinLeft, handshake, "%s %s can replay after a handshake", h.kind, event)
+		}
+	}
 }
 
 func TestHookDropsASpooledCaptureTheServerRefusesForGood(t *testing.T) {
@@ -732,17 +854,6 @@ func TestHookStateRoundTrip(t *testing.T) {
 	require.Error(t, state.Save("a/b", id))
 }
 
-func TestHookBudget(t *testing.T) {
-	require.Equal(t, 4*time.Second, hookBudget("session-start"), "session start pays a TLS handshake and stays under the 5s hooks.json limit")
-	require.Equal(t, 4*time.Second, hookBudget("memory"), "the first sync of a full lessons file sends 100 notes")
-	for _, event := range hookEvents[1:] {
-		if event == "memory" {
-			continue
-		}
-		require.Equal(t, time.Second, hookBudget(event), event)
-	}
-}
-
 func TestHookStateSaveCreatesTheStateDirectory(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "a", "b")
 	state := newHookState(root)
@@ -1025,6 +1136,7 @@ func TestHookSpoolsAMemoryWriteWhenTheServerIsDown(t *testing.T) {
 	p := writeMemory(t, dir, "late", "Late", "feedback", "2026-09-17T10:00:00.000Z", "body")
 	f.api.down = true
 	f.run(t, "tool-use", hookInput{SessionID: "c", Cwd: "/repo", ToolName: "Write", ToolInput: json.RawMessage(`{"file_path":"` + p + `"}`)})
+	require.Equal(t, 1, f.api.called("Note"), "a note that failed is not tried again in the same hook")
 	entries, err := os.ReadDir(f.state.spool())
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
@@ -1288,13 +1400,13 @@ func TestHookPreCompactDrainsAndSpoolsLikeTheOtherCaptureHooks(t *testing.T) {
 
 	f.api.down = false
 	f.run(t, "pre-compact", hookInput{SessionID: "c", Cwd: "/repo", Trigger: "manual"})
-	require.Equal(t, []string{"progress:did it", "note:", "note:"}, f.api.sent, "the spool drains before the new checkpoint")
+	require.Equal(t, []string{"note:", "progress:did it", "note:"}, f.api.sent, "the spool drains after the new checkpoint")
 	entries, _ = os.ReadDir(f.state.spool())
 	require.Empty(t, entries)
 	checkpoints := f.checkpoints()
 	require.Len(t, checkpoints, 2)
-	require.Contains(t, checkpoints[0].Body, "Context compaction (auto)")
-	require.Contains(t, checkpoints[1].Body, "Context compaction (manual)")
+	require.Contains(t, checkpoints[0].Body, "Context compaction (manual)")
+	require.Contains(t, checkpoints[1].Body, "Context compaction (auto)")
 }
 
 func TestHookCapsTheDiffStatBeforeSendingIt(t *testing.T) {
@@ -1554,7 +1666,7 @@ func TestHookKeepsTheNameWhenTheServerIsDown(t *testing.T) {
 
 	f.api.down = false
 	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "another turn", TranscriptPath: path})
-	require.Equal(t, api.ProgressInput{Message: "another turn", Name: "named-while-offline"}, s.Progress[len(s.Progress)-1], "the name comes again on the next turn")
+	require.Equal(t, api.ProgressInput{Message: "another turn", Name: "named-while-offline"}, s.Progress[0], "the name comes again on the next turn")
 	require.Equal(t, "named-while-offline", f.state.LoadName("c"))
 }
 
@@ -1805,10 +1917,14 @@ func TestHookSaysSoWhenTheSpoolItselfFails(t *testing.T) {
 	require.NoError(t, os.WriteFile(f.state.spool(), []byte("not a directory"), 0o600))
 
 	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "did it"})
-	require.Len(t, f.logs, 2)
+	require.Len(t, f.logs, 1)
+	require.Contains(t, f.logs[0], "capture lost, spool failed")
+	require.Contains(t, f.logs[0], "connection refused", "the log names the capture it could not keep")
+
+	f.api.down, f.logs = false, nil
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "did more"})
+	require.Len(t, f.logs, 1)
 	require.Contains(t, f.logs[0], "spool replay stopped")
-	require.Contains(t, f.logs[1], "capture lost, spool failed")
-	require.Contains(t, f.logs[1], "connection refused", "the log names the capture it could not keep")
 }
 
 func TestHookMemorySyncReportsAFileThatIsGone(t *testing.T) {

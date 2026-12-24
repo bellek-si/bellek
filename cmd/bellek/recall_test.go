@@ -276,7 +276,7 @@ func TestHookReplayOfSpooledArtifactsNeverPrintsAFileLine(t *testing.T) {
 
 	f.api.down = false
 	f.run(t, "tool-use", hookInput{SessionID: "c", Cwd: cwd, ToolName: "Write", ToolInput: json.RawMessage(`{"file_path":"` + cwd + `/layout.css"}`)})
-	require.Equal(t, []string{"artifacts:auth.go", "artifacts:layout.css"}, f.api.sent)
+	require.Equal(t, []string{"artifacts:layout.css", "artifacts:auth.go"}, f.api.sent)
 	require.Empty(t, f.out.String(), "the replayed edit stays silent")
 	require.Empty(t, marker(f.state, "c").Files)
 

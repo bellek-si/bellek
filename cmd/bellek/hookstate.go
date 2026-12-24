@@ -313,7 +313,9 @@ func (s *hookState) Drain(send func(spooled) error) (sent int, err error) {
 		}
 		p := filepath.Join(s.spool(), name)
 		claimed := p + ".sending"
-		if os.Rename(p, claimed) != nil {
+		// A rename keeps the time of the file, and ready reads it as the time of the claim.
+		now := s.now()
+		if os.Chtimes(p, now, now) != nil || os.Rename(p, claimed) != nil {
 			continue
 		}
 		var item spooled

@@ -101,22 +101,23 @@ func (r *hookRunner) sendMemory(ctx context.Context, id uuid.UUID, marker map[st
 	return nil
 }
 
-func (r *hookRunner) syncMemory(ctx context.Context, id uuid.UUID, path string) {
+func (r *hookRunner) syncMemory(ctx context.Context, id uuid.UUID, path string) (sent bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		r.warn("memory", "cannot read %s: %v", path, err)
-		return
+		return false
 	}
 	m, err := markdown.DecodeMemory(raw)
 	if err != nil {
 		r.warn("memory", "cannot decode %s: %v", path, err)
-		return
+		return false
 	}
 	note := memoryNote(id, m)
 	if _, err := r.api.Note(ctx, note); err != nil {
 		r.spool(spooled{Op: "note", SessionID: id, Note: &note}, err)
-		return
+		return false
 	}
+	sent = true
 	dir := filepath.Dir(path)
 	marker := r.state.LoadMarker(dir)
 	next := entryFor(m)
@@ -125,12 +126,14 @@ func (r *hookRunner) syncMemory(ctx context.Context, id uuid.UUID, path string) 
 		moved := movedNote(id, m.Name, e, next.Scope, r.state.now())
 		if _, err := r.api.Note(ctx, moved); err != nil {
 			r.spool(spooled{Op: "note", SessionID: id, Note: &moved}, err)
+			sent = false
 		}
 	}
 	marker[m.Name] = next
 	if err := r.state.SaveMarker(dir, marker); err != nil {
 		r.warn("memory", "marker not saved: %v", err)
 	}
+	return sent
 }
 
 func (r *hookRunner) walkMemory(ctx context.Context, id uuid.UUID, cwd string) {

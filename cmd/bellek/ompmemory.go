@@ -46,7 +46,7 @@ func (r *hookRunner) syncOmpMemory(ctx context.Context, in hookInput) error {
 	if !ok || r.harness.claudeMemory || !r.cfg.Captures("memory") {
 		return nil
 	}
-	r.drain(ctx)
+	failed := false
 	for _, m := range in.Memories {
 		note, ok := ompMemoryNote(id, m)
 		if !ok {
@@ -54,12 +54,17 @@ func (r *hookRunner) syncOmpMemory(ctx context.Context, in hookInput) error {
 		}
 		if _, err := r.api.Note(ctx, note); err != nil {
 			r.spool(spooled{Op: "note", SessionID: id, Note: &note}, err)
+			failed = true
 		}
 	}
 	for _, path := range in.MemoryFiles {
 		if err := r.syncOmpFile(ctx, id, path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			r.warn("memory", "sync of %s stopped: %v", path, err)
+			failed = true
 		}
+	}
+	if !failed {
+		r.drain(ctx)
 	}
 	return nil
 }

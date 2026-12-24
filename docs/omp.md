@@ -36,6 +36,7 @@ Omp has no hook settings file. `plugin/package.json` names an extension, `plugin
 - Omp offers MCP tools as commands inside `bash`, such as `mcp__bellek_bellek_memory_search --q auth`. The gate lets a command line that starts with a Bellek tool run, and opens when the tool itself is called.
 - A subagent starts no session. Its edits and memories are recorded under the session of its main agent.
 - The session name is the one Omp shows. The transcript is not read.
+- `session-end` gives up after 1.5 seconds, because the extension stops it after 1.8 when Omp shuts down.
 - Sessions, recall markers and snapshots are kept in `BELLEK_STATE_DIR/omp`. The spool and the memory markers are shared with Claude Code.
 - Before 18.20.1, Omp does not tell the plugin about `/clear`. The session is still recorded, but the briefing comes back only with a compaction, or when you start, resume or branch a session.
 - When `bellek` is missing or exits with an error, or Omp is too old, Omp shows one warning per run and goes on. A missing API key shows none: run `bellek doctor` to check.
@@ -61,7 +62,7 @@ Bellek copies what Omp remembers, one way. It never writes Omp's memory. Omp rem
 - Text between `<private>` and `</private>` in a memory file, or in a call to `learn` or `retain`, is not sent. The one exception is `learn` with the `local` backend: Omp removes the angle brackets before it writes the lesson, so the text is sent.
 - The hook reads only the four files named in the table. It skips one that is over 1 MiB or is a symbolic link.
 - A `sharpshooter` file is cut at 64 KiB, a lesson at 32 KiB and its context at 16 KiB.
-- The `memory` hook gives up after four seconds. A file it could not finish is read again at the next sync. A failed `learn` or `retain` memory waits in the spool.
+- The `memory` hook gives up after four seconds. A file it could not finish is read again at the next sync. A failed `learn` or `retain` memory waits in the [spool](hooks.md#guarantees). The hook replays the spool after its own notes, also when it had none to send, but not when one failed.
 - Never sent: `MEMORY.md`, `memory_summary.md`, the skills Omp writes, the skill passed to `learn`, and what `mnemopi` or `hindsight` keeps by itself or held before.
 
 Take `memory` out of `BELLEK_CAPTURE` to turn it off.

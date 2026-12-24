@@ -230,6 +230,18 @@ func TestOmpMemoryIsKeptWhenTheServerIsAway(t *testing.T) {
 	require.Len(t, f.sync(t, in), 1, "a memory with no file waits in the spool")
 }
 
+func TestOmpMemoryReplaysTheSpoolAfterItsOwnNotes(t *testing.T) {
+	f, in, sync := newOmpMemory(t, "style.md")
+	require.NoError(t, f.state.Spool(spooled{Op: "progress", SessionID: f.session(t, in.SessionID).ID, Message: "queued"}))
+	f.api.failNotes = 1
+	require.Empty(t, sync("tabs"))
+	require.Empty(t, f.api.sent, "a file that failed stops the replay")
+
+	notes := f.sync(t, in)
+	require.Len(t, notes, 1)
+	require.Equal(t, []string{"note:" + notes[0].Key, "progress:queued"}, f.api.sent)
+}
+
 func TestOmpSyncCutShortGoesOnWhereItStopped(t *testing.T) {
 	f, in, sync := newOmpMemory(t, "learned.md")
 	two, _ := ompMemoryNote(f.session(t, in.SessionID).ID, ompMemory{Content: "two"})
