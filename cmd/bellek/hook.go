@@ -384,7 +384,8 @@ func (r *hookRunner) prompt(ctx context.Context, in hookInput) error {
 	first := !marker.Instructed
 	message := redact.Text(in.Prompt, api.MaxMessageBytes)
 	if r.cfg.Captures("prompts") && strings.TrimSpace(message) != "" {
-		r.drain(ctx)
+		// The answer carries the unread signals, so the replay gets only the time the prompt leaves.
+		defer r.drain(ctx)
 		got, err := r.api.Prompt(ctx, id, message, marker.Signals)
 		if sessionGone(err) {
 			started, startErr := r.restart(ctx, in)

@@ -34,6 +34,8 @@ type fakeAPI struct {
 	errs      map[string]error
 	refused   map[string]error
 
+	onArtifacts func()
+
 	briefing api.Briefing
 	prompt   api.PromptResult
 	links    map[string][]api.Ref
@@ -173,7 +175,10 @@ func (a *fakeAPI) Note(_ context.Context, in api.NoteInput) (*api.Node, error) {
 	return &api.Node{ID: uuid.New(), Kind: cmp.Or(in.Kind, api.KindNote), Key: in.Key, Title: in.Title}, nil
 }
 
-func (a *fakeAPI) Prompt(_ context.Context, id uuid.UUID, message string, ack []uuid.UUID) (*api.PromptResult, error) {
+func (a *fakeAPI) Prompt(ctx context.Context, id uuid.UUID, message string, ack []uuid.UUID) (*api.PromptResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := a.fail("Prompt"); err != nil {
 		return nil, err
 	}
@@ -195,8 +200,14 @@ func (a *fakeAPI) Prompt(_ context.Context, id uuid.UUID, message string, ack []
 	return &res, nil
 }
 
-func (a *fakeAPI) Artifacts(_ context.Context, id uuid.UUID, paths []string) ([]api.Artifact, error) {
+func (a *fakeAPI) Artifacts(ctx context.Context, id uuid.UUID, paths []string) ([]api.Artifact, error) {
 	if err := a.fail("Artifacts"); err != nil {
+		return nil, err
+	}
+	if a.onArtifacts != nil {
+		a.onArtifacts()
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	a.sent = append(a.sent, "artifacts:"+strings.Join(paths, ","))
