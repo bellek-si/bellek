@@ -209,7 +209,7 @@ To backfill from another machine, copy its memory directory and run `bellek impo
 - **When that order can be wrong.** An older version of a memory can still arrive last when:
   - the clock of the machine goes back
   - a hook is paused for over a minute while it sends, as by a sleeping laptop
-  - a hook cannot write to `spool/`, or cannot lock it because another hook holds it or the file system has no file locks
+  - a hook cannot write to `spool/`, or cannot lock it: another hook holds it, the file system has no file locks, or the machine runs neither Linux nor macOS
   - the older version was queued by an older release, or by another session when either session was started by one
   - a global memory was queued under another Bellek key
 - Never waiting in the spool: a request the server rejected, such as one with a refused key, one on an ended session or one past the 2000 capture writes per session, the final diff at session end, and the session start, location and end calls. `hook cwd` never replays the spool.

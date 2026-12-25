@@ -86,8 +86,8 @@ func retired(id uuid.UUID, name string, e markerEntry, at time.Time, reason stri
 	return n
 }
 
-// sendMemoryNote writes the note to the spool before it sends it, so a hook that is killed or fails
-// never leaves an older version to be sent last. A note that fails waits there when keep is set.
+// The note is in the spool before it is sent, so a hook that is killed never leaves an older
+// version to be sent last.
 func (r *hookRunner) sendMemoryNote(ctx context.Context, note api.NoteInput, keep bool) error {
 	send := func(item spooled) error { return r.send(ctx, item) }
 	item := spooled{Op: "note", SessionID: note.SessionID, ProjectID: r.project, Workspace: shortHash(r.cfg.ServerURL + "\n" + r.cfg.Token), Note: &note}
@@ -104,7 +104,6 @@ func (r *hookRunner) sendMemoryNote(ctx context.Context, note api.NoteInput, kee
 	return err
 }
 
-// The marker moves only after both notes land, so a failure is retried whole.
 func (r *hookRunner) sendMemory(ctx context.Context, id uuid.UUID, marker map[string]markerEntry, m markdown.Memory) error {
 	if err := r.sendMemoryNote(ctx, memoryNote(id, m), false); err != nil {
 		return err

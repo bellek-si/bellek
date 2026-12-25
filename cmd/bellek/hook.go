@@ -130,9 +130,8 @@ var hookCmd = &cobra.Command{
 	},
 }
 
-// hookBudget covers a TLS handshake to a remote server, which alone can take
-// more than half a second. Session start also reads the briefing, memory may
-// send many notes, and Omp stops a session end hook after 1.8 seconds.
+// A TLS handshake to a remote server alone can take more than half a second,
+// and Omp stops a session end hook after 1.8 seconds.
 func hookBudget(h *harness, event string) time.Duration {
 	switch {
 	case event == "session-start" || event == "memory":
@@ -314,9 +313,7 @@ func (r *hookRunner) location(ctx context.Context, cwd string) api.SessionLocati
 	}
 }
 
-// adoptRemote tells the server the address of a repository that got its remote
-// while the session ran, so the project takes it before a teammate's clone
-// starts a second one.
+// Without the new address, a teammate's clone would start a second project.
 func (r *hookRunner) adoptRemote(ctx context.Context, in hookInput, id uuid.UUID) {
 	if !r.state.Addressless(in.SessionID) {
 		return
@@ -649,10 +646,9 @@ func (r *hookRunner) send(ctx context.Context, item spooled) error {
 
 var errNoTimeLeft = errors.New("no time left to replay the spool")
 
-// drain starts no send with little time left, because the server may store a
-// request whose answer the hook never reads, and the next replay sends it again.
 func (r *hookRunner) drain(ctx context.Context) {
 	send := func(item spooled) error {
+		// The server may store a request whose answer the hook never reads, and the next replay sends it again.
 		if end, ok := ctx.Deadline(); ok && time.Until(end) < drainMinLeft {
 			return errNoTimeLeft
 		}
@@ -685,9 +681,8 @@ func sessionGone(err error) bool {
 	return errors.As(err, &e) && (e.Code == api.CodeSessionEnded || e.Code == api.CodeNotFound && e.Message == "session not found")
 }
 
-// rejected reports an answer from the server that a retry would get again. A
-// refused key is one: the capture must not wait for a new key, which may
-// belong to another workspace.
+// A refused key counts as rejected, because the capture must not wait for a
+// new key, which may belong to another workspace.
 func rejected(err error) bool {
 	return client.IsCode(err, api.CodeValidation) || client.IsCode(err, api.CodeSessionEnded) || client.IsCode(err, api.CodeNotFound) ||
 		client.IsCode(err, api.CodeUnauthorized)

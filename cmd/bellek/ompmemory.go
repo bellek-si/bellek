@@ -75,7 +75,6 @@ func ompNote(id uuid.UUID, key, title, memoryType, body string) api.NoteInput {
 	}
 }
 
-// ompMemoryNote takes its key from the text, so a memory stored twice is one note.
 func ompMemoryNote(id uuid.UUID, m ompMemory) (api.NoteInput, bool) {
 	content := strings.TrimSpace(redact.Text(m.Content, api.MaxBodyBytes/2))
 	if content == "" {
@@ -178,8 +177,8 @@ func (r *hookRunner) syncOmpLessons(ctx context.Context, id uuid.UUID, marker ma
 	return nil
 }
 
-// syncOmpDocument puts the machine and the folder in the key, because Omp keeps
-// one such file per checkout and they would overwrite each other in one project.
+// Omp keeps one such file per checkout, and without the machine and the folder in
+// the key they would overwrite each other in one project.
 func (r *hookRunner) syncOmpDocument(ctx context.Context, id uuid.UUID, marker map[string]markerEntry, path, text string) error {
 	body := strings.TrimSpace(redact.Text(text, api.MaxBodyBytes))
 	if body == "" {

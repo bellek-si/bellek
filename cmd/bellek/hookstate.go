@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/bellek-si/bellek/api"
@@ -100,8 +99,6 @@ func (s *hookState) SaveName(harnessID, name string) error {
 	return os.WriteFile(p, []byte(name), 0o600)
 }
 
-// A session started in a repository without a remote address leaves this mark,
-// so only such a session looks for a remote on every prompt.
 func (s *hookState) addresslessPath(harnessID string) (string, bool) {
 	p, ok := s.path(harnessID)
 	return p + ".addressless", ok
@@ -130,7 +127,6 @@ func (s *hookState) SetAddressless(harnessID string, on bool) {
 	}
 }
 
-// The project tells whether two sessions write to the same note.
 func (s *hookState) projectPath(harnessID string) (string, bool) {
 	p, ok := s.path(harnessID)
 	return p + ".project", ok
@@ -277,8 +273,8 @@ type spooled struct {
 	At        time.Time      `json:"at"`
 }
 
-// version ends the file name of a note that has a key. Entries with the same ending are versions
-// of one note on the server, which keeps a note and a decision under one key apart.
+// Entries with the same version are versions of one note on the server, which keeps a note and a
+// decision under one key apart.
 func (item spooled) version() string {
 	if item.Note == nil || item.Note.Key == "" {
 		return ""
@@ -340,15 +336,15 @@ var (
 	errSpoolBusy     = errors.New("another hook keeps the spool locked")
 )
 
-// lock makes the steps on the files of the spool one at a time. It is never held during a send,
-// and the kernel frees it when a hook is killed. A file system without locks counts as free.
+// The lock must not be held during a send. The kernel frees it when a hook is killed. A file
+// system or a platform without locks counts as free.
 func (s *hookState) lock() (unlock func(), free bool) {
 	dir, err := os.Open(s.spool())
 	if err != nil {
 		return func() {}, true
 	}
 	unlock = func() { _ = dir.Close() }
-	for end := time.Now().Add(spoolLockWait); errors.Is(syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK); {
+	for end := time.Now().Add(spoolLockWait); lockHeld(dir); {
 		if time.Now().After(end) {
 			return unlock, false
 		}
@@ -357,8 +353,7 @@ func (s *hookState) lock() (unlock func(), free bool) {
 	return unlock, true
 }
 
-// hold writes an entry that is already claimed. It writes without the lock when it cannot get it,
-// because a capture out of order is better than a lost one.
+// hold writes even without the lock, because a capture out of order is better than a lost one.
 func (s *hookState) hold(item spooled) (name string, err error) {
 	if err := os.MkdirAll(s.spool(), 0o700); err != nil {
 		return "", err
@@ -370,18 +365,16 @@ func (s *hookState) hold(item spooled) (name string, err error) {
 	if err != nil {
 		return "", err
 	}
-	// Drain replays in filename order, so the name comes from the same clock
-	// the payload does. A counter breaks the tie, because a test clock does
-	// not move between two spools in one run.
+	// Drain replays in filename order. The counter breaks a tie, because a test clock does not
+	// move between two spools in one run.
 	s.seq++
 	name = fmt.Sprintf("%020d-%06d%s.json", s.now().UnixNano(), s.seq, item.version())
 	return name, os.WriteFile(filepath.Join(s.spool(), name+".sending"), raw, 0o600)
 }
 
-// deliver sends a claimed entry and settles it. It claims the older versions first, so none can
-// land after it, and drops them only once this one is stored or waits in the spool. An entry
-// that fails waits when keep is set, or when it took the place of an older one, because the
-// server may have stored it although the answer was lost.
+// The older versions are claimed before the send, so none can land after it. An entry that fails
+// without a rejection replaces them even without keep, because the server may have stored it
+// although the answer was lost.
 func (s *hookState) deliver(name string, item spooled, keep bool, send func(spooled) error) error {
 	older, err := s.claimOlder(name)
 	if err == nil {
@@ -433,8 +426,7 @@ func (s *hookState) claimOlder(name string) (claimed []string, err error) {
 	return claimed, nil
 }
 
-// claim needs the lock. The time of the file is the time of the claim, and an older one was left by
-// a killed hook.
+// claim needs the lock. A claim older than spoolStaleSending was left by a killed hook.
 func (s *hookState) claim(name string) bool {
 	p := filepath.Join(s.spool(), name)
 	now := s.now()
@@ -463,9 +455,6 @@ func (s *hookState) drop(names ...string) {
 	}
 }
 
-// Spooled requests replay oldest first and stop at the first failure, so order is kept. An entry is
-// renamed to .sending while it is in flight, so two hooks draining at once never send
-// the same request; one left behind by a killed hook is taken back after spoolStaleSending.
 func (s *hookState) Drain(send func(spooled) error) (sent int, err error) {
 	entries, err := os.ReadDir(s.spool())
 	if os.IsNotExist(err) {
@@ -505,13 +494,14 @@ func (s *hookState) Drain(send func(spooled) error) (sent int, err error) {
 		case err == nil:
 			sent++
 		case !rejected(err) && !errors.Is(err, errOlderInFlight):
+			// Later entries must not overtake this one.
 			return sent, err
 		}
 	}
 	return sent, nil
 }
 
-// PruneSpool drops the entries past spoolMaxAge, which Drain never reaches while the server is down.
+// Drain rarely runs while the server is down, so it cannot be the only one that drops old entries.
 func (s *hookState) PruneSpool() {
 	entries, _ := os.ReadDir(s.spool())
 	cutoff := fmt.Sprintf("%020d", s.now().Add(-spoolMaxAge).UnixNano())
