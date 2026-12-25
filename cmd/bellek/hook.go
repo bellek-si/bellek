@@ -67,6 +67,7 @@ type hookAPI interface {
 
 type hookRunner struct {
 	harness *harness
+	project uuid.UUID
 	api     hookAPI
 	state   *hookState
 	cfg     *config.Config
@@ -159,6 +160,7 @@ func (r *hookRunner) run(ctx context.Context, event string, in hookInput) error 
 	if in.SessionID == "" {
 		return errors.New("session_id is required")
 	}
+	r.project = r.state.Project(in.SessionID)
 	switch event {
 	case "session-start":
 		return r.sessionStart(ctx, in)
@@ -183,6 +185,7 @@ func (r *hookRunner) run(ctx context.Context, event string, in hookInput) error 
 }
 
 func (r *hookRunner) sessionStart(ctx context.Context, in hookInput) error {
+	r.state.PruneSpool()
 	marker := r.state.Recalled(in.SessionID)
 	switch in.Source {
 	case "resume":
@@ -290,6 +293,10 @@ func (r *hookRunner) newSession(ctx context.Context, in hookInput) (*api.Session
 		return nil, err
 	}
 	r.state.SetAddressless(in.SessionID, loc.RepoRemote == "")
+	r.project = started.Session.ProjectID
+	if err := r.state.SaveProject(in.SessionID, r.project); err != nil {
+		r.warn("session-start", "project not remembered: %v", err)
+	}
 	return started, r.state.Save(in.SessionID, started.Session.ID)
 }
 
@@ -652,7 +659,6 @@ func (r *hookRunner) drain(ctx context.Context) {
 		err := r.send(ctx, item)
 		if rejected(err) {
 			r.warn(item.Op, "spooled capture dropped: %v", err)
-			return nil
 		}
 		return err
 	}
@@ -666,6 +672,7 @@ func (r *hookRunner) spool(item spooled, cause error) {
 		r.warn(item.Op, "capture rejected: %v", cause)
 		return
 	}
+	r.state.PruneSpool()
 	if err := r.state.Spool(item); err != nil {
 		r.warn(item.Op, "capture lost, spool failed: %v (cause %v)", err, cause)
 		return

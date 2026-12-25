@@ -52,8 +52,7 @@ func (r *hookRunner) syncOmpMemory(ctx context.Context, in hookInput) error {
 		if !ok {
 			continue
 		}
-		if _, err := r.api.Note(ctx, note); err != nil {
-			r.spool(spooled{Op: "note", SessionID: id, Note: &note}, err)
+		if err := r.sendMemoryNote(ctx, note, true); err != nil {
 			failed = true
 		}
 	}
@@ -201,7 +200,7 @@ func (r *hookRunner) syncOmpDocument(ctx context.Context, id uuid.UUID, marker m
 }
 
 func (r *hookRunner) sendOmpNote(ctx context.Context, note api.NoteInput) error {
-	_, err := r.api.Note(ctx, note)
+	err := r.sendMemoryNote(ctx, note, false)
 	if client.IsCode(err, api.CodeValidation) {
 		r.warn("memory", "skipped %s: %v", note.Key, err)
 		return nil

@@ -303,6 +303,7 @@ func TestHookStopsAReplayWhenItsTimeRunsOut(t *testing.T) {
 
 func TestHookReplaysTheSpoolOnlyAfterItsOwnCapturesSucceed(t *testing.T) {
 	const file, memory, gone = `{"file_path":"/repo/a.go"}`, `{"file_path":"MEM/a.md"}`, `{"file_path":"MEM/gone.md"}`
+	const broken = `{"file_path":"MEM/broken.md"}`
 	const both = `{"file_path":"/repo/a.go","edits":[{"file_path":"MEM/a.md"}]}`
 	tests := []struct {
 		name, event, tool, input, fail string
@@ -312,6 +313,7 @@ func TestHookReplaysTheSpoolOnlyAfterItsOwnCapturesSucceed(t *testing.T) {
 		{"checkpoint fails", "pre-compact", "", "", "Note", []string{"Note"}},
 		{"tool without a capture", "tool-use", "Read", file, "", nil},
 		{"memory file is gone", "tool-use", "Write", gone, "", nil},
+		{"memory file is broken", "tool-use", "Write", broken, "", nil},
 		{"memory succeeds", "tool-use", "Write", memory, "", []string{"Note", "Progress"}},
 		{"memory succeeds and file fails", "tool-use", "MultiEdit", both, "Artifacts", []string{"Note", "Artifacts"}},
 		{"memory fails and file succeeds", "tool-use", "MultiEdit", both, "Note", []string{"Note", "Artifacts"}},
@@ -322,6 +324,7 @@ func TestHookReplaysTheSpoolOnlyAfterItsOwnCapturesSucceed(t *testing.T) {
 			dir := f.memoryDir(t)
 			f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
 			writeMemory(t, dir, "a", "A", "project", "2026-09-17T10:00:00.000Z", "body")
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "broken.md"), []byte("no front matter"), 0o600))
 			require.NoError(t, f.state.Spool(spooled{Op: "progress", SessionID: f.session(t, "c").ID, Message: "queued"}))
 			f.api.calls, f.api.errs[tt.fail] = nil, errUnreachable
 
@@ -365,12 +368,12 @@ func TestSpoolDrainKeepsAnOldEntryItIsSendingFromAnotherHook(t *testing.T) {
 }
 
 func TestHookBudgetStaysUnderTheLimitOfItsHarness(t *testing.T) {
-	const claudeLimit, ompEndLimit = 5 * time.Second, 1800 * time.Millisecond
+	const hookLimit, ompEndLimit = 5 * time.Second, 1800 * time.Millisecond
 	const handshake = 500 * time.Millisecond
 	require.Greater(t, drainMinLeft, handshake, "a replay that opens a connection can still read its answer")
 	for _, event := range hookEvents {
 		for _, h := range harnesses {
-			limit := claudeLimit
+			limit := hookLimit
 			if h == omp && event == "session-end" {
 				limit = ompEndLimit
 			}
@@ -378,6 +381,8 @@ func TestHookBudgetStaysUnderTheLimitOfItsHarness(t *testing.T) {
 			require.Greater(t, hookBudget(h, event)-drainMinLeft, handshake, "%s %s can replay after a handshake", h.kind, event)
 		}
 	}
+	require.Greater(t, hookBudget(claudeCode, "session-end"), hookBudget(omp, "session-end"), "only Omp cuts a session end short")
+	require.Greater(t, hookBudget(omp, "memory"), hookBudget(omp, "prompt"), "a memory sync may send many notes")
 }
 
 func TestHookDropsASpooledCaptureTheServerRefusesForGood(t *testing.T) {
@@ -843,12 +848,15 @@ func TestHookStateRoundTrip(t *testing.T) {
 	state := newHookState(t.TempDir())
 	id := uuid.New()
 	require.NoError(t, state.Save("abc", id))
+	require.NoError(t, state.SaveProject("abc", id))
 	got, ok := state.Load("abc")
 	require.True(t, ok)
 	require.Equal(t, id, got)
+	require.Equal(t, id, state.Project("abc"))
 	state.Delete("abc")
 	_, ok = state.Load("abc")
 	require.False(t, ok)
+	require.Equal(t, uuid.Nil, state.Project("abc"))
 	_, ok = state.Load("../escape")
 	require.False(t, ok)
 	require.Error(t, state.Save("a/b", id))

@@ -127,7 +127,7 @@ func (a *fakeAPI) SessionStart(_ context.Context, in api.SessionStartInput) (*ap
 	id := uuid.New()
 	s := &fakeSession{ID: id, Key: "session-" + id.String()[24:], Start: in}
 	a.sessions = append(a.sessions, s)
-	return &api.SessionStartResult{Session: api.Session{ID: id, Key: s.Key, Status: "active"}, Briefing: a.briefing}, nil
+	return &api.SessionStartResult{Session: api.Session{ID: id, Key: s.Key, ProjectID: uuid.NewSHA1(uuid.Nil, []byte(in.RepoRemote+in.RepoID)), Status: "active"}, Briefing: a.briefing}, nil
 }
 
 func (a *fakeAPI) SessionEndReason(_ context.Context, id uuid.UUID, reason string) error {

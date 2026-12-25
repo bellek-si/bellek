@@ -62,7 +62,7 @@ Bellek copies what Omp remembers, one way. It never writes Omp's memory. Omp rem
 - Text between `<private>` and `</private>` in a memory file, or in a call to `learn` or `retain`, is not sent. The one exception is `learn` with the `local` backend: Omp removes the angle brackets before it writes the lesson, so the text is sent.
 - The hook reads only the four files named in the table. It skips one that is over 1 MiB or is a symbolic link.
 - A `sharpshooter` file is cut at 64 KiB, a lesson at 32 KiB and its context at 16 KiB.
-- The `memory` hook gives up after four seconds. A file it could not finish is read again at the next sync. A failed `learn` or `retain` memory waits in the [spool](hooks.md#guarantees). The hook replays the spool after its own notes, also when it had none to send, but not when one failed.
+- The `memory` hook gives up after four seconds. A file it could not finish is read again at the next sync. A failed `learn` or `retain` memory waits in the [spool](hooks.md#guarantees). The hook then replays the spool, unless one of its own notes failed.
 - Never sent: `MEMORY.md`, `memory_summary.md`, the skills Omp writes, the skill passed to `learn`, and what `mnemopi` or `hindsight` keeps by itself or held before.
 
 Take `memory` out of `BELLEK_CAPTURE` to turn it off.

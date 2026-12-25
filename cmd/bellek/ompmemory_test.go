@@ -236,6 +236,7 @@ func TestOmpMemoryReplaysTheSpoolAfterItsOwnNotes(t *testing.T) {
 	f.api.failNotes = 1
 	require.Empty(t, sync("tabs"))
 	require.Empty(t, f.api.sent, "a file that failed stops the replay")
+	require.Len(t, names(t, f.state.spool()), 1, "the next sync reads the file again, so its note does not wait")
 
 	notes := f.sync(t, in)
 	require.Len(t, notes, 1)
