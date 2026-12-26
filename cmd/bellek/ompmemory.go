@@ -46,20 +46,24 @@ func (r *hookRunner) syncOmpMemory(ctx context.Context, in hookInput) error {
 	if !ok || r.harness.claudeMemory || !r.cfg.Captures("memory") {
 		return nil
 	}
-	r.drain(ctx)
+	failed := false
 	for _, m := range in.Memories {
 		note, ok := ompMemoryNote(id, m)
 		if !ok {
 			continue
 		}
-		if _, err := r.api.Note(ctx, note); err != nil {
-			r.spool(spooled{Op: "note", SessionID: id, Note: &note}, err)
+		if err := r.sendMemoryNote(ctx, note, true); err != nil {
+			failed = true
 		}
 	}
 	for _, path := range in.MemoryFiles {
 		if err := r.syncOmpFile(ctx, id, path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			r.warn("memory", "sync of %s stopped: %v", path, err)
+			failed = true
 		}
+	}
+	if !failed {
+		r.drain(ctx)
 	}
 	return nil
 }
@@ -72,7 +76,6 @@ func ompNote(id uuid.UUID, key, title, memoryType, body string) api.NoteInput {
 	}
 }
 
-// ompMemoryNote takes its key from the text, so a memory stored twice is one note.
 func ompMemoryNote(id uuid.UUID, m ompMemory) (api.NoteInput, bool) {
 	content := strings.TrimSpace(redact.Text(m.Content, api.MaxBodyBytes/2))
 	if content == "" {
@@ -175,8 +178,8 @@ func (r *hookRunner) syncOmpLessons(ctx context.Context, id uuid.UUID, marker ma
 	return nil
 }
 
-// syncOmpDocument puts the machine and the folder in the key, because Omp keeps
-// one such file per checkout and they would overwrite each other in one project.
+// Omp keeps one such file per checkout, and without the machine and the folder in
+// the key they would overwrite each other in one project.
 func (r *hookRunner) syncOmpDocument(ctx context.Context, id uuid.UUID, marker map[string]markerEntry, path, text string) error {
 	body := strings.TrimSpace(redact.Text(text, api.MaxBodyBytes))
 	if body == "" {
@@ -197,7 +200,7 @@ func (r *hookRunner) syncOmpDocument(ctx context.Context, id uuid.UUID, marker m
 }
 
 func (r *hookRunner) sendOmpNote(ctx context.Context, note api.NoteInput) error {
-	_, err := r.api.Note(ctx, note)
+	err := r.sendMemoryNote(ctx, note, false)
 	if client.IsCode(err, api.CodeValidation) {
 		r.warn("memory", "skipped %s: %v", note.Key, err)
 		return nil

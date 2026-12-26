@@ -1,13 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ const (
 	spoolDrainLimit   = 16
 	spoolMaxAge       = 7 * 24 * time.Hour
 	spoolStaleSending = time.Minute
+	spoolLockWait     = 100 * time.Millisecond
 )
 
 type hookState struct {
@@ -97,8 +99,6 @@ func (s *hookState) SaveName(harnessID, name string) error {
 	return os.WriteFile(p, []byte(name), 0o600)
 }
 
-// A session started in a repository without a remote address leaves this mark,
-// so only such a session looks for a remote on every prompt.
 func (s *hookState) addresslessPath(harnessID string) (string, bool) {
 	p, ok := s.path(harnessID)
 	return p + ".addressless", ok
@@ -125,6 +125,35 @@ func (s *hookState) SetAddressless(harnessID string, on bool) {
 	if err := os.MkdirAll(s.sessions(), 0o700); err == nil {
 		_ = os.WriteFile(p, nil, 0o600)
 	}
+}
+
+func (s *hookState) projectPath(harnessID string) (string, bool) {
+	p, ok := s.path(harnessID)
+	return p + ".project", ok
+}
+
+func (s *hookState) Project(harnessID string) uuid.UUID {
+	p, ok := s.projectPath(harnessID)
+	if !ok {
+		return uuid.Nil
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return uuid.Nil
+	}
+	id, _ := uuid.ParseBytes(b)
+	return id
+}
+
+func (s *hookState) SaveProject(harnessID string, id uuid.UUID) error {
+	p, ok := s.projectPath(harnessID)
+	if !ok {
+		return os.ErrInvalid
+	}
+	if err := os.MkdirAll(s.sessions(), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(id.String()), 0o600)
 }
 
 func (s *hookState) Save(harnessID string, id uuid.UUID) error {
@@ -160,6 +189,9 @@ func (s *hookState) Delete(harnessID string) {
 		}
 	}
 	if p, ok := s.namePath(harnessID); ok {
+		_ = os.Remove(p)
+	}
+	if p, ok := s.projectPath(harnessID); ok {
 		_ = os.Remove(p)
 	}
 	s.SetAddressless(harnessID, false)
@@ -233,11 +265,26 @@ func (s *hookState) SaveRecalled(harnessID string, m recallMarker) error {
 type spooled struct {
 	Op        string         `json:"op"`
 	SessionID uuid.UUID      `json:"sessionId"`
+	ProjectID uuid.UUID      `json:"-"`
+	Workspace string         `json:"-"`
 	Message   string         `json:"message,omitempty"`
 	Paths     []string       `json:"paths,omitempty"`
 	Note      *api.NoteInput `json:"note,omitempty"`
 	RequestID uuid.UUID      `json:"requestId,omitzero"`
 	At        time.Time      `json:"at"`
+}
+
+// Entries with the same version are versions of one note on the server, which keeps a note and a
+// decision under one key apart.
+func (item spooled) version() string {
+	if item.Note == nil || item.Note.Key == "" {
+		return ""
+	}
+	where := item.Note.ProjectKey + "\n" + item.Workspace
+	if item.Note.ProjectKey == "" {
+		where = cmp.Or(item.ProjectID, item.SessionID).String()
+	}
+	return "-" + shortHash(string(item.Note.Kind)+"\n"+where+"\n"+item.Note.Key)
 }
 
 type markerEntry struct {
@@ -278,25 +325,137 @@ func (s *hookState) SaveMarker(dir string, m map[string]markerEntry) error {
 }
 
 func (s *hookState) Spool(item spooled) error {
-	if err := os.MkdirAll(s.spool(), 0o700); err != nil {
-		return err
-	}
-	item.At = s.now()
-	raw, err := json.Marshal(item)
+	name, err := s.hold(item)
 	if err != nil {
 		return err
 	}
-	// Drain replays in filename order, so the name comes from the same clock
-	// the payload does. A counter breaks the tie, because a test clock does
-	// not move between two spools in one run.
-	s.seq++
-	name := fmt.Sprintf("%020d-%06d.json", s.now().UnixNano(), s.seq)
-	return os.WriteFile(filepath.Join(s.spool(), name), raw, 0o600)
+	return s.release(name)
 }
 
-// Spooled requests replay oldest first and stop at the first failure, so order is kept. An entry is
-// renamed to .sending while it is in flight, so two hooks draining at once never send
-// the same request; one left behind by a killed hook is taken back after spoolStaleSending.
+var (
+	errOlderInFlight = errors.New("another hook is sending an older version of this note")
+	errSpoolBusy     = errors.New("another hook keeps the spool locked")
+)
+
+// The lock must not be held during a send. The kernel frees it when a hook is killed. A file
+// system or a platform without locks counts as free.
+func (s *hookState) lock() (unlock func(), free bool) {
+	dir, err := os.Open(s.spool())
+	if err != nil {
+		return func() {}, true
+	}
+	unlock = func() { _ = dir.Close() }
+	for end := time.Now().Add(spoolLockWait); lockHeld(dir); {
+		if time.Now().After(end) {
+			return unlock, false
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return unlock, true
+}
+
+// hold writes even without the lock, because a capture out of order is better than a lost one.
+func (s *hookState) hold(item spooled) (name string, err error) {
+	if err := os.MkdirAll(s.spool(), 0o700); err != nil {
+		return "", err
+	}
+	unlock, _ := s.lock()
+	defer unlock()
+	item.At = s.now()
+	raw, err := json.Marshal(item)
+	if err != nil {
+		return "", err
+	}
+	// Drain replays in filename order. The counter breaks a tie, because a test clock does not
+	// move between two spools in one run.
+	s.seq++
+	name = fmt.Sprintf("%020d-%06d%s.json", s.now().UnixNano(), s.seq, item.version())
+	return name, os.WriteFile(filepath.Join(s.spool(), name+".sending"), raw, 0o600)
+}
+
+// The older versions are claimed before the send, so none can land after it. An entry that fails
+// without a rejection replaces them even without keep, because the server may have stored it
+// although the answer was lost.
+func (s *hookState) deliver(name string, item spooled, keep bool, send func(spooled) error) error {
+	older, err := s.claimOlder(name)
+	if err == nil {
+		err = send(item)
+	}
+	unlock, _ := s.lock()
+	defer unlock()
+	switch {
+	case err == nil:
+		s.drop(older...)
+		s.drop(name)
+	case rejected(err):
+		_ = s.release(older...)
+		s.drop(name)
+	case keep || len(older) > 0:
+		s.drop(older...)
+		_ = s.release(name)
+	default:
+		s.drop(name)
+	}
+	return err
+}
+
+func (s *hookState) claimOlder(name string) (claimed []string, err error) {
+	parts := strings.SplitN(name, "-", 3)
+	if len(parts) < 3 {
+		return nil, nil
+	}
+	unlock, free := s.lock()
+	defer unlock()
+	if !free {
+		return nil, errSpoolBusy
+	}
+	entries, err := os.ReadDir(s.spool())
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		old := strings.TrimSuffix(e.Name(), ".sending")
+		if old >= name || !strings.HasSuffix(old, "-"+parts[2]) {
+			continue
+		}
+		if !s.claim(old) {
+			_ = s.release(claimed...)
+			return nil, errOlderInFlight
+		}
+		claimed = append(claimed, old)
+	}
+	return claimed, nil
+}
+
+// claim needs the lock. A claim older than spoolStaleSending was left by a killed hook.
+func (s *hookState) claim(name string) bool {
+	p := filepath.Join(s.spool(), name)
+	now := s.now()
+	if info, err := os.Stat(p + ".sending"); err == nil {
+		if now.Sub(info.ModTime()) < spoolStaleSending {
+			return false
+		}
+	} else if os.Rename(p, p+".sending") != nil {
+		return false
+	}
+	return os.Chtimes(p+".sending", now, now) == nil
+}
+
+func (s *hookState) release(names ...string) error {
+	var errs []error
+	for _, name := range names {
+		p := filepath.Join(s.spool(), name)
+		errs = append(errs, os.Rename(p+".sending", p))
+	}
+	return errors.Join(errs...)
+}
+
+func (s *hookState) drop(names ...string) {
+	for _, name := range names {
+		_ = os.Remove(filepath.Join(s.spool(), name+".sending"))
+	}
+}
+
 func (s *hookState) Drain(send func(spooled) error) (sent int, err error) {
 	entries, err := os.ReadDir(s.spool())
 	if os.IsNotExist(err) {
@@ -305,55 +464,51 @@ func (s *hookState) Drain(send func(spooled) error) (sent int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	names := s.ready(entries)
 	cutoff := s.now().Add(-spoolMaxAge)
 	tried := 0
-	for _, name := range names {
+	for _, e := range entries {
 		if tried >= spoolDrainLimit {
 			break
 		}
-		p := filepath.Join(s.spool(), name)
-		claimed := p + ".sending"
-		if os.Rename(p, claimed) != nil {
+		name := strings.TrimSuffix(e.Name(), ".sending")
+		if e.IsDir() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		unlock, free := s.lock()
+		claimed := free && s.claim(name)
+		unlock()
+		if !free {
+			return sent, errSpoolBusy
+		}
+		if !claimed {
 			continue
 		}
 		var item spooled
-		raw, err := os.ReadFile(claimed)
+		raw, err := os.ReadFile(filepath.Join(s.spool(), name+".sending"))
 		if err != nil || json.Unmarshal(raw, &item) != nil || item.At.Before(cutoff) {
-			_ = os.Remove(claimed)
+			s.drop(name)
 			continue
 		}
 		tried++
-		if err := send(item); err != nil {
-			_ = os.Rename(claimed, p)
+		err = s.deliver(name, item, true, send)
+		switch {
+		case err == nil:
+			sent++
+		case !rejected(err) && !errors.Is(err, errOlderInFlight):
+			// Later entries must not overtake this one.
 			return sent, err
 		}
-		_ = os.Remove(claimed)
-		sent++
 	}
 	return sent, nil
 }
 
-func (s *hookState) ready(entries []os.DirEntry) []string {
-	names := make([]string, 0, len(entries))
+// Drain rarely runs while the server is down, so it cannot be the only one that drops old entries.
+func (s *hookState) PruneSpool() {
+	entries, _ := os.ReadDir(s.spool())
+	cutoff := fmt.Sprintf("%020d", s.now().Add(-spoolMaxAge).UnixNano())
 	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() {
-			continue
-		}
-		if stale, ok := strings.CutSuffix(name, ".sending"); ok {
-			if info, err := e.Info(); err != nil || s.now().Sub(info.ModTime()) < spoolStaleSending {
-				continue
-			}
-			if os.Rename(filepath.Join(s.spool(), name), filepath.Join(s.spool(), stale)) != nil {
-				continue
-			}
-			name = stale
-		}
-		if strings.HasSuffix(name, ".json") {
-			names = append(names, name)
+		if e.Name() < cutoff {
+			_ = os.Remove(filepath.Join(s.spool(), e.Name()))
 		}
 	}
-	sort.Strings(names)
-	return names
 }

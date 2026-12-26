@@ -86,14 +86,31 @@ func retired(id uuid.UUID, name string, e markerEntry, at time.Time, reason stri
 	return n
 }
 
-// The marker moves only after both notes land, so a failure is retried whole.
+// The note is in the spool before it is sent, so a hook that is killed never leaves an older
+// version to be sent last.
+func (r *hookRunner) sendMemoryNote(ctx context.Context, note api.NoteInput, keep bool) error {
+	send := func(item spooled) error { return r.send(ctx, item) }
+	item := spooled{Op: "note", SessionID: note.SessionID, ProjectID: r.project, Workspace: shortHash(r.cfg.ServerURL + "\n" + r.cfg.Token), Note: &note}
+	name, err := r.state.hold(item)
+	if err == nil {
+		err = r.state.deliver(name, item, keep, send)
+	} else {
+		r.warn("memory", "%s has no copy in the spool: %v", note.Key, err)
+		err = send(item)
+	}
+	if err != nil && keep {
+		r.warn("memory", "%s not sent: %v", note.Key, err)
+	}
+	return err
+}
+
 func (r *hookRunner) sendMemory(ctx context.Context, id uuid.UUID, marker map[string]markerEntry, m markdown.Memory) error {
-	if _, err := r.api.Note(ctx, memoryNote(id, m)); err != nil {
+	if err := r.sendMemoryNote(ctx, memoryNote(id, m), false); err != nil {
 		return err
 	}
 	next := entryFor(m)
 	if e, ok := marker[m.Name]; ok && e.Scope != next.Scope {
-		if _, err := r.api.Note(ctx, movedNote(id, m.Name, e, next.Scope, r.state.now())); err != nil && !client.IsCode(err, api.CodeValidation) {
+		if err := r.sendMemoryNote(ctx, movedNote(id, m.Name, e, next.Scope, r.state.now()), false); err != nil && !client.IsCode(err, api.CodeValidation) {
 			return err
 		}
 	}
@@ -101,36 +118,33 @@ func (r *hookRunner) sendMemory(ctx context.Context, id uuid.UUID, marker map[st
 	return nil
 }
 
-func (r *hookRunner) syncMemory(ctx context.Context, id uuid.UUID, path string) {
+func (r *hookRunner) syncMemory(ctx context.Context, id uuid.UUID, path string) (sent bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		r.warn("memory", "cannot read %s: %v", path, err)
-		return
+		return false
 	}
 	m, err := markdown.DecodeMemory(raw)
 	if err != nil {
 		r.warn("memory", "cannot decode %s: %v", path, err)
-		return
+		return false
 	}
-	note := memoryNote(id, m)
-	if _, err := r.api.Note(ctx, note); err != nil {
-		r.spool(spooled{Op: "note", SessionID: id, Note: &note}, err)
-		return
+	if err := r.sendMemoryNote(ctx, memoryNote(id, m), true); err != nil {
+		return false
 	}
+	sent = true
 	dir := filepath.Dir(path)
 	marker := r.state.LoadMarker(dir)
 	next := entryFor(m)
 	// Each note is spooled on its own, so a move that fails never sends the memory twice.
 	if e, ok := marker[m.Name]; ok && e.Scope != next.Scope {
-		moved := movedNote(id, m.Name, e, next.Scope, r.state.now())
-		if _, err := r.api.Note(ctx, moved); err != nil {
-			r.spool(spooled{Op: "note", SessionID: id, Note: &moved}, err)
-		}
+		sent = r.sendMemoryNote(ctx, movedNote(id, m.Name, e, next.Scope, r.state.now()), true) == nil
 	}
 	marker[m.Name] = next
 	if err := r.state.SaveMarker(dir, marker); err != nil {
 		r.warn("memory", "marker not saved: %v", err)
 	}
+	return sent
 }
 
 func (r *hookRunner) walkMemory(ctx context.Context, id uuid.UUID, cwd string) {
@@ -183,7 +197,7 @@ func (r *hookRunner) walkMemoryDir(ctx context.Context, id uuid.UUID, dir string
 		if seen[name] {
 			continue
 		}
-		if _, err := r.api.Note(ctx, removedNote(id, name, e, r.state.now())); err != nil {
+		if err := r.sendMemoryNote(ctx, removedNote(id, name, e, r.state.now()), false); err != nil {
 			if !client.IsCode(err, api.CodeValidation) {
 				return fmt.Errorf("%s removed: %w", name, err)
 			}

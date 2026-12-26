@@ -24,8 +24,10 @@ import (
 )
 
 const (
-	hookTimeout     = time.Second
+	hookTimeout     = 2 * time.Second
 	startTimeout    = 4 * time.Second
+	ompEndTimeout   = 1500 * time.Millisecond
+	drainMinLeft    = 700 * time.Millisecond
 	hookInputMaxLen = 1 << 20
 	gitBudget       = 300 * time.Millisecond
 	transcriptTail  = 64 << 10
@@ -65,6 +67,7 @@ type hookAPI interface {
 
 type hookRunner struct {
 	harness *harness
+	project uuid.UUID
 	api     hookAPI
 	state   *hookState
 	cfg     *config.Config
@@ -109,6 +112,10 @@ var hookCmd = &cobra.Command{
 		a, err := newAppWith(stderrLogger)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "bellek hook:", err)
+			if args[0] == "session-start" && slices.Contains(config.Recall(), "briefing") {
+				r := &hookRunner{out: cmd.OutOrStdout()}
+				_ = r.answer("SessionStart", api.OneLine(fmt.Sprintf("Bellek cannot start, so this session is not recorded: %v. Tell the user, who has to restart the agent after the fix.", err)))
+			}
 			return nil
 		}
 		defer a.close()
@@ -116,7 +123,7 @@ var hookCmd = &cobra.Command{
 		if raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), hookInputMaxLen)); err == nil && len(raw) > 0 {
 			_ = json.Unmarshal(raw, &in)
 		}
-		budget := hookBudget(args[0])
+		budget := hookBudget(h, args[0])
 		ctx, cancel := context.WithTimeout(cmd.Context(), budget)
 		defer cancel()
 		r := newHookRunner(h, a, cmd.OutOrStdout(), budget)
@@ -127,12 +134,14 @@ var hookCmd = &cobra.Command{
 	},
 }
 
-// hookBudget gives session start more time because its first call to a
-// remote server pays a full TLS handshake, which alone can take half a second,
-// and memory more because it may send many notes.
-func hookBudget(event string) time.Duration {
-	if event == "session-start" || event == "memory" {
+// A TLS handshake to a remote server alone can take more than half a second,
+// and Omp stops a session end hook after 1.8 seconds.
+func hookBudget(h *harness, event string) time.Duration {
+	switch {
+	case event == "session-start" || event == "memory":
 		return startTimeout
+	case event == "session-end" && h == omp:
+		return ompEndTimeout
 	}
 	return hookTimeout
 }
@@ -154,6 +163,7 @@ func (r *hookRunner) run(ctx context.Context, event string, in hookInput) error 
 	if in.SessionID == "" {
 		return errors.New("session_id is required")
 	}
+	r.project = r.state.Project(in.SessionID)
 	switch event {
 	case "session-start":
 		return r.sessionStart(ctx, in)
@@ -178,6 +188,7 @@ func (r *hookRunner) run(ctx context.Context, event string, in hookInput) error 
 }
 
 func (r *hookRunner) sessionStart(ctx context.Context, in hookInput) error {
+	r.state.PruneSpool()
 	marker := r.state.Recalled(in.SessionID)
 	switch in.Source {
 	case "resume":
@@ -285,6 +296,10 @@ func (r *hookRunner) newSession(ctx context.Context, in hookInput) (*api.Session
 		return nil, err
 	}
 	r.state.SetAddressless(in.SessionID, loc.RepoRemote == "")
+	r.project = started.Session.ProjectID
+	if err := r.state.SaveProject(in.SessionID, r.project); err != nil {
+		r.warn("session-start", "project not remembered: %v", err)
+	}
 	return started, r.state.Save(in.SessionID, started.Session.ID)
 }
 
@@ -302,9 +317,7 @@ func (r *hookRunner) location(ctx context.Context, cwd string) api.SessionLocati
 	}
 }
 
-// adoptRemote tells the server the address of a repository that got its remote
-// while the session ran, so the project takes it before a teammate's clone
-// starts a second one.
+// Without the new address, a teammate's clone would start a second project.
 func (r *hookRunner) adoptRemote(ctx context.Context, in hookInput, id uuid.UUID) {
 	if !r.state.Addressless(in.SessionID) {
 		return
@@ -337,6 +350,7 @@ func (r *hookRunner) sessionEnd(ctx context.Context, in hookInput) error {
 		r.state.Delete(in.SessionID)
 		return nil
 	}
+	// The server refuses a capture of an ended session, so the spool goes before everything else.
 	r.drain(ctx)
 	if r.cfg.Captures("progress") {
 		if diff := r.diffStat(ctx, in.Cwd); diff != "" {
@@ -358,7 +372,6 @@ func (r *hookRunner) preCompact(ctx context.Context, in hookInput) error {
 	if !ok {
 		return nil
 	}
-	r.drain(ctx)
 	var body strings.Builder
 	fmt.Fprintf(&body, "Context compaction (%s) at %s.\n", in.Trigger, time.Now().UTC().Format(time.RFC3339))
 	if branch := r.branch(ctx, in.Cwd); branch != "" {
@@ -370,7 +383,9 @@ func (r *hookRunner) preCompact(ctx context.Context, in hookInput) error {
 	note := api.NoteInput{SessionID: id, Title: "Checkpoint before compaction", Tags: []string{"checkpoint"}, Body: redact.Text(body.String(), api.MaxBodyBytes), RequestID: uuid.New()}
 	if _, err := r.api.Note(ctx, note); err != nil {
 		r.spool(spooled{Op: "note", SessionID: id, Note: &note}, err)
+		return nil
 	}
+	r.drain(ctx)
 	return nil
 }
 
@@ -384,7 +399,6 @@ func (r *hookRunner) prompt(ctx context.Context, in hookInput) error {
 	first := !marker.Instructed
 	message := redact.Text(in.Prompt, api.MaxMessageBytes)
 	if r.cfg.Captures("prompts") && strings.TrimSpace(message) != "" {
-		r.drain(ctx)
 		capture := api.PromptInput{Message: message, AckSignals: marker.Signals, RequestID: uuid.New()}
 		got, err := r.api.Prompt(ctx, id, capture)
 		if sessionGone(err) {
@@ -402,6 +416,7 @@ func (r *hookRunner) prompt(ctx context.Context, in hookInput) error {
 		}
 		if client.IsCode(err, api.CodeUnauthorized) {
 			r.warn("prompt", "capture rejected: %v", err)
+			r.drain(ctx)
 			r.state.Delete(in.SessionID)
 			if r.cfg.Recalls("prompt") {
 				return r.answer("UserPromptSubmit", r.refused())
@@ -428,6 +443,9 @@ func (r *hookRunner) prompt(ctx context.Context, in hookInput) error {
 		r.warn("prompt", "recall marker not written: %v", err)
 	}
 	r.adoptRemote(ctx, in, id)
+	if res != nil {
+		r.drain(ctx)
+	}
 	return nil
 }
 
@@ -436,11 +454,18 @@ func (r *hookRunner) toolUse(ctx context.Context, in hookInput) error {
 	if !ok {
 		return nil
 	}
-	if r.syncsMemory() {
-		if paths := r.harness.memoryPaths(in.ToolInput, r.memory.isMemoryFile); len(paths) > 0 {
+	var sent, failed bool
+	defer func() {
+		if sent && !failed {
 			r.drain(ctx)
-			for _, p := range paths {
-				r.syncMemory(ctx, id, p)
+		}
+	}()
+	if r.syncsMemory() {
+		for _, p := range r.harness.memoryPaths(in.ToolInput, r.memory.isMemoryFile) {
+			if r.syncMemory(ctx, id, p) {
+				sent = true
+			} else {
+				failed = true
 			}
 		}
 	}
@@ -457,13 +482,14 @@ func (r *hookRunner) toolUse(ctx context.Context, in hookInput) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	r.drain(ctx)
 	capture := api.ArtifactsInput{Paths: paths, RequestID: uuid.New()}
 	items, err := r.api.Artifacts(ctx, id, capture)
 	if err != nil {
+		failed = true
 		r.spool(spooled{Op: "artifacts", SessionID: id, Paths: paths, RequestID: capture.RequestID}, err)
 		return nil
 	}
+	sent = true
 	if !r.cfg.Recalls("files") {
 		return nil
 	}
@@ -505,11 +531,12 @@ func (r *hookRunner) stop(ctx context.Context, in hookInput) error {
 	if strings.TrimSpace(message) == "" {
 		return nil
 	}
-	r.drain(ctx)
 	capture := api.ProgressInput{Message: message, RequestID: uuid.New()}
 	if err := r.sendProgress(ctx, "stop", id, in, capture); err != nil {
 		r.spool(spooled{Op: "progress", SessionID: id, Message: message, RequestID: capture.RequestID}, err)
+		return nil
 	}
+	r.drain(ctx)
 	return nil
 }
 
@@ -626,16 +653,21 @@ func (r *hookRunner) send(ctx context.Context, item spooled) error {
 	return nil
 }
 
+var errNoTimeLeft = errors.New("no time left to replay the spool")
+
 func (r *hookRunner) drain(ctx context.Context) {
 	send := func(item spooled) error {
+		// The server may store a request whose answer the hook never reads, and the next replay sends it again.
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < drainMinLeft {
+			return errNoTimeLeft
+		}
 		err := r.send(ctx, item)
 		if rejected(err) {
 			r.warn(item.Op, "spooled capture dropped: %v", err)
-			return nil
 		}
 		return err
 	}
-	if _, err := r.state.Drain(send); err != nil {
+	if _, err := r.state.Drain(send); err != nil && !errors.Is(err, errNoTimeLeft) {
 		r.warn("drain", "spool replay stopped: %v", err)
 	}
 }
@@ -645,6 +677,7 @@ func (r *hookRunner) spool(item spooled, cause error) {
 		r.warn(item.Op, "capture rejected: %v", cause)
 		return
 	}
+	r.state.PruneSpool()
 	if err := r.state.Spool(item); err != nil {
 		r.warn(item.Op, "capture lost, spool failed: %v (cause %v)", err, cause)
 		return
@@ -657,9 +690,8 @@ func sessionGone(err error) bool {
 	return errors.As(err, &e) && (e.Code == api.CodeSessionEnded || e.Code == api.CodeNotFound && e.Message == "session not found")
 }
 
-// rejected reports an answer from the server that a retry would get again. A
-// refused key is one: the capture must not wait for a new key, which may
-// belong to another workspace.
+// A refused key counts as rejected, because the capture must not wait for a
+// new key, which may belong to another workspace.
 func rejected(err error) bool {
 	return client.IsCode(err, api.CodeValidation) || client.IsCode(err, api.CodeSessionEnded) || client.IsCode(err, api.CodeNotFound) ||
 		client.IsCode(err, api.CodeUnauthorized)

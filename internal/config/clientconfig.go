@@ -52,7 +52,8 @@ func Load() (*Config, error) {
 			return nil, err
 		}
 		if !ok {
-			return nil, fmt.Errorf("no API key for %s: run bellek login, or set BELLEK_TOKEN", cfg.ServerURL)
+			// The hooks show this error to the model, so it holds no part of BELLEK_URL, which may carry a password or other text.
+			return nil, errors.New("no API key for this server: run bellek login, or set BELLEK_TOKEN")
 		}
 		cfg.Token, cfg.TokenSource = stored.Token, TokenFromLogin
 	}
@@ -60,7 +61,7 @@ func Load() (*Config, error) {
 		if cfg.TokenSource == TokenFromLogin {
 			return nil, errors.New("the stored login holds no API key; run bellek login")
 		}
-		return nil, fmt.Errorf("BELLEK_TOKEN must be an API key, which starts with %s; create one on the settings page", api.KeyPrefix)
+		return nil, fmt.Errorf("BELLEK_TOKEN must be an API key, which starts with %s. In the environment it wins over the stored login: unset it to use that login, or set it to a key from the settings page", api.KeyPrefix)
 	}
 	return cfg, nil
 }
@@ -76,8 +77,11 @@ func LoadWithoutKey() (*Config, error) {
 		Capture:       list("BELLEK_CAPTURE", DefaultCapture),
 		CaptureIgnore: list("BELLEK_CAPTURE_IGNORE", DefaultCaptureIgnore),
 		MemoryDirs:    list("BELLEK_MEMORY_DIRS", ""),
-		Recall:        list("BELLEK_RECALL", DefaultRecall),
+		Recall:        Recall(),
 		BriefTokens:   DefaultBriefTokens,
+	}
+	if u, err := url.Parse(cfg.ServerURL); err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("BELLEK_URL must be a web address such as %s; correct it, or unset it to use that one", DefaultServerURL)
 	}
 	if raw := os.Getenv("BELLEK_BRIEF_TOKENS"); raw != "" {
 		n, err := strconv.Atoi(raw)
@@ -118,6 +122,10 @@ func (c *Config) Captures(stream string) bool {
 
 func (c *Config) Recalls(injection string) bool {
 	return slices.Contains(c.Recall, injection)
+}
+
+func Recall() []string {
+	return list("BELLEK_RECALL", DefaultRecall)
 }
 
 func (c *Config) ClearText() bool {

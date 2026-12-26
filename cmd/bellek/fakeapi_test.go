@@ -35,6 +35,8 @@ type fakeAPI struct {
 	errs      map[string]error
 	refused   map[string]error
 
+	onArtifacts func()
+
 	briefing api.Briefing
 	prompt   api.PromptResult
 	links    map[string][]api.Ref
@@ -126,7 +128,7 @@ func (a *fakeAPI) SessionStart(_ context.Context, in api.SessionStartInput) (*ap
 	id := uuid.New()
 	s := &fakeSession{ID: id, Key: "session-" + id.String()[24:], Start: in}
 	a.sessions = append(a.sessions, s)
-	return &api.SessionStartResult{Session: api.Session{ID: id, Key: s.Key, Status: "active"}, Briefing: a.briefing}, nil
+	return &api.SessionStartResult{Session: api.Session{ID: id, Key: s.Key, ProjectID: uuid.NewSHA1(uuid.Nil, []byte(in.RepoRemote+in.RepoID)), Status: "active"}, Briefing: a.briefing}, nil
 }
 
 func (a *fakeAPI) SessionEndReason(_ context.Context, id uuid.UUID, reason string) error {
@@ -175,7 +177,10 @@ func (a *fakeAPI) Note(_ context.Context, in api.NoteInput) (*api.Node, error) {
 	return &api.Node{ID: uuid.New(), Kind: cmp.Or(in.Kind, api.KindNote), Key: in.Key, Title: in.Title}, nil
 }
 
-func (a *fakeAPI) Prompt(_ context.Context, id uuid.UUID, in api.PromptInput) (*api.PromptResult, error) {
+func (a *fakeAPI) Prompt(ctx context.Context, id uuid.UUID, in api.PromptInput) (*api.PromptResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.requestIDs = append(a.requestIDs, in.RequestID)
 	if err := a.fail("Prompt"); err != nil {
 		return nil, err
@@ -198,9 +203,15 @@ func (a *fakeAPI) Prompt(_ context.Context, id uuid.UUID, in api.PromptInput) (*
 	return &res, nil
 }
 
-func (a *fakeAPI) Artifacts(_ context.Context, id uuid.UUID, in api.ArtifactsInput) ([]api.Artifact, error) {
+func (a *fakeAPI) Artifacts(ctx context.Context, id uuid.UUID, in api.ArtifactsInput) ([]api.Artifact, error) {
 	a.requestIDs = append(a.requestIDs, in.RequestID)
 	if err := a.fail("Artifacts"); err != nil {
+		return nil, err
+	}
+	if a.onArtifacts != nil {
+		a.onArtifacts()
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	a.sent = append(a.sent, "artifacts:"+strings.Join(in.Paths, ","))
