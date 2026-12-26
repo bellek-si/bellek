@@ -48,7 +48,7 @@ func baseNote(id uuid.UUID, name, description, memoryType, scope string, modifie
 	}
 	return api.NoteInput{
 		SessionID: id, Key: name, Kind: memoryKind(memoryType), Title: title,
-		Tags: []string{"memory", memoryType}, Props: props, ProjectKey: scope,
+		Tags: []string{"memory", memoryType}, Props: props, ProjectKey: scope, RequestID: uuid.New(),
 	}
 }
 

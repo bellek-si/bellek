@@ -166,6 +166,8 @@ func TestOmpHookCommandReadsItsOwnStateAndTheSessionName(t *testing.T) {
 
 	_, err := runWithStdin(t, `{"session_id":"omp-1","cwd":"/repo","session_name":"Fix the log","last_assistant_message":"Done.","stop_hook_active":true}`, "hook", "--harness", "omp", "stop")
 	require.NoError(t, err)
+	require.NotEqual(t, uuid.Nil, got.RequestID)
+	got.RequestID = uuid.Nil
 	require.Equal(t, api.ProgressInput{Message: "Done.", Name: "Fix the log"}, got)
 }
 

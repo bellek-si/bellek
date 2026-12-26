@@ -387,6 +387,64 @@ func TestHookBudgetStaysUnderTheLimitOfItsHarness(t *testing.T) {
 	require.Greater(t, hookBudget(omp, "memory"), hookBudget(omp, "prompt"), "a memory sync may send many notes")
 }
 
+func TestHookResendsEverySpooledCaptureUnderItsFirstRequestID(t *testing.T) {
+	f := newHookFixture(t)
+	cwd := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(cwd, "a.go"), []byte("x"), 0o644))
+	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: cwd})
+
+	f.api.down = true
+	f.run(t, "prompt", hookInput{SessionID: "c", Cwd: cwd, Prompt: "first"})
+	f.run(t, "tool-use", hookInput{SessionID: "c", Cwd: cwd, ToolName: "Edit", ToolInput: json.RawMessage(`{"file_path":"` + cwd + `/a.go"}`)})
+	f.run(t, "pre-compact", hookInput{SessionID: "c", Cwd: cwd, Trigger: "auto"})
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: cwd, LastAssistantMessage: "did it"})
+	f.run(t, "prompt", hookInput{SessionID: "c", Cwd: cwd, Prompt: "first"})
+	var first []uuid.UUID
+	for _, id := range f.api.requestIDs {
+		require.NotEqual(t, uuid.Nil, id)
+		if !slices.Contains(first, id) {
+			first = append(first, id)
+		}
+	}
+	require.Len(t, first, 5, "each capture has an id of its own, also a prompt with the same text")
+
+	f.api.down, f.api.requestIDs = false, nil
+	f.r.drain(f.ctx)
+	require.Equal(t, first, f.api.requestIDs)
+}
+
+func TestHookSendsSpooledCapturesOfAnOlderClientWithoutARequestID(t *testing.T) {
+	f := newHookFixture(t)
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(raw))
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer srv.Close()
+	f.r.api = client.New(srv.URL, "key")
+
+	sid := uuid.NewString()
+	require.NoError(t, os.MkdirAll(f.state.spool(), 0o700))
+	captures := []struct{ entry, body string }{
+		{`"op":"prompt","message":"first"`, `{"message":"first"}`},
+		{`"op":"artifacts","paths":["a.go"]`, `{"paths":["a.go"]}`},
+		{`"op":"progress","message":"did it"`, `{"message":"did it"}`},
+		{`"op":"note","note":{"sessionId":"` + sid + `","title":"T","body":"B"}`, `{"sessionId":"` + sid + `","title":"T","body":"B"}`},
+	}
+	for i, c := range captures {
+		entry := fmt.Sprintf(`{%s,"sessionId":%q,"at":%q}`, c.entry, sid, time.Now().Format(time.RFC3339Nano))
+		require.NoError(t, os.WriteFile(filepath.Join(f.state.spool(), fmt.Sprintf("%d.json", i)), []byte(entry), 0o600))
+	}
+
+	f.r.drain(f.ctx)
+	require.Empty(t, f.logs)
+	require.Len(t, bodies, len(captures))
+	for i, c := range captures {
+		require.JSONEq(t, c.body, bodies[i])
+	}
+}
+
 func TestHookDropsASpooledCaptureTheServerRefusesForGood(t *testing.T) {
 	f := newHookFixture(t)
 	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
@@ -1151,10 +1209,15 @@ func TestHookSpoolsAMemoryWriteWhenTheServerIsDown(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	require.Empty(t, f.globalNotes(t, api.KindDecision, "late"))
+	require.Len(t, f.api.requestIDs, 1)
+	first := f.api.requestIDs[0]
+	require.NotEqual(t, uuid.Nil, first)
 
 	f.api.down = false
 	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "done"})
-	require.Len(t, f.globalNotes(t, api.KindDecision, "late"), 1, "the spooled note was replayed")
+	replayed := f.globalNotes(t, api.KindDecision, "late")
+	require.Len(t, replayed, 1, "the spooled note was replayed")
+	require.Equal(t, first, replayed[0].RequestID)
 	entries, _ = os.ReadDir(f.state.spool())
 	require.Empty(t, entries)
 }

@@ -214,4 +214,5 @@ type NoteInput struct {
 	BaseVersion int            `json:"baseVersion,omitempty"`
 	ProjectKey  string         `json:"projectKey,omitempty"`
 	Visibility  Visibility     `json:"visibility,omitempty"`
+	RequestID   uuid.UUID      `json:"requestId,omitzero"`
 }

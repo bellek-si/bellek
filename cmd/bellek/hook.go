@@ -59,8 +59,8 @@ type hookAPI interface {
 	SessionEndReason(ctx context.Context, id uuid.UUID, reason string) error
 	SessionLocation(ctx context.Context, id uuid.UUID, in api.SessionLocationInput) error
 	Note(ctx context.Context, in api.NoteInput) (*api.Node, error)
-	Prompt(ctx context.Context, id uuid.UUID, message string, ack []uuid.UUID) (*api.PromptResult, error)
-	Artifacts(ctx context.Context, id uuid.UUID, paths []string) ([]api.Artifact, error)
+	Prompt(ctx context.Context, id uuid.UUID, in api.PromptInput) (*api.PromptResult, error)
+	Artifacts(ctx context.Context, id uuid.UUID, in api.ArtifactsInput) ([]api.Artifact, error)
 	Progress(ctx context.Context, id uuid.UUID, in api.ProgressInput) error
 	Briefing(ctx context.Context, id uuid.UUID, maxTokens int) (*api.Briefing, error)
 }
@@ -354,7 +354,7 @@ func (r *hookRunner) sessionEnd(ctx context.Context, in hookInput) error {
 	r.drain(ctx)
 	if r.cfg.Captures("progress") {
 		if diff := r.diffStat(ctx, in.Cwd); diff != "" {
-			if err := r.sendProgress(ctx, "session-end", id, in, redact.Text(api.DiffStatPrefix+diff, api.MaxMessageBytes)); err != nil {
+			if err := r.sendProgress(ctx, "session-end", id, in, api.ProgressInput{Message: redact.Text(api.DiffStatPrefix+diff, api.MaxMessageBytes)}); err != nil {
 				r.warn("session-end", "final progress not recorded: %v", err)
 			}
 		}
@@ -380,7 +380,7 @@ func (r *hookRunner) preCompact(ctx context.Context, in hookInput) error {
 	if diff := r.diffStat(ctx, in.Cwd); diff != "" {
 		fmt.Fprintf(&body, "\n```\ngit diff --stat\n%s\n```\n", diff)
 	}
-	note := api.NoteInput{SessionID: id, Title: "Checkpoint before compaction", Tags: []string{"checkpoint"}, Body: redact.Text(body.String(), api.MaxBodyBytes)}
+	note := api.NoteInput{SessionID: id, Title: "Checkpoint before compaction", Tags: []string{"checkpoint"}, Body: redact.Text(body.String(), api.MaxBodyBytes), RequestID: uuid.New()}
 	if _, err := r.api.Note(ctx, note); err != nil {
 		r.spool(spooled{Op: "note", SessionID: id, Note: &note}, err)
 		return nil
@@ -399,7 +399,8 @@ func (r *hookRunner) prompt(ctx context.Context, in hookInput) error {
 	first := !marker.Instructed
 	message := redact.Text(in.Prompt, api.MaxMessageBytes)
 	if r.cfg.Captures("prompts") && strings.TrimSpace(message) != "" {
-		got, err := r.api.Prompt(ctx, id, message, marker.Signals)
+		capture := api.PromptInput{Message: message, AckSignals: marker.Signals, RequestID: uuid.New()}
+		got, err := r.api.Prompt(ctx, id, capture)
 		if sessionGone(err) {
 			started, startErr := r.restart(ctx, in)
 			if errors.Is(startErr, errNoRepository) {
@@ -410,7 +411,8 @@ func (r *hookRunner) prompt(ctx context.Context, in hookInput) error {
 				return nil
 			}
 			id, marker, first = started.Session.ID, recallMarker{}, true
-			got, err = r.api.Prompt(ctx, id, message, nil)
+			capture.AckSignals = nil
+			got, err = r.api.Prompt(ctx, id, capture)
 		}
 		if client.IsCode(err, api.CodeUnauthorized) {
 			r.warn("prompt", "capture rejected: %v", err)
@@ -422,7 +424,7 @@ func (r *hookRunner) prompt(ctx context.Context, in hookInput) error {
 			return nil
 		}
 		if err != nil {
-			r.spool(spooled{Op: "prompt", SessionID: id, Message: message}, err)
+			r.spool(spooled{Op: "prompt", SessionID: id, Message: message, RequestID: capture.RequestID}, err)
 		} else {
 			res = got
 		}
@@ -480,10 +482,11 @@ func (r *hookRunner) toolUse(ctx context.Context, in hookInput) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	items, err := r.api.Artifacts(ctx, id, paths)
+	capture := api.ArtifactsInput{Paths: paths, RequestID: uuid.New()}
+	items, err := r.api.Artifacts(ctx, id, capture)
 	if err != nil {
 		failed = true
-		r.spool(spooled{Op: "artifacts", SessionID: id, Paths: paths}, err)
+		r.spool(spooled{Op: "artifacts", SessionID: id, Paths: paths, RequestID: capture.RequestID}, err)
 		return nil
 	}
 	sent = true
@@ -528,20 +531,22 @@ func (r *hookRunner) stop(ctx context.Context, in hookInput) error {
 	if strings.TrimSpace(message) == "" {
 		return nil
 	}
-	if err := r.sendProgress(ctx, "stop", id, in, message); err != nil {
-		r.spool(spooled{Op: "progress", SessionID: id, Message: message}, err)
+	capture := api.ProgressInput{Message: message, RequestID: uuid.New()}
+	if err := r.sendProgress(ctx, "stop", id, in, capture); err != nil {
+		r.spool(spooled{Op: "progress", SessionID: id, Message: message, RequestID: capture.RequestID}, err)
 		return nil
 	}
 	r.drain(ctx)
 	return nil
 }
 
-func (r *hookRunner) sendProgress(ctx context.Context, event string, id uuid.UUID, in hookInput, message string) error {
+func (r *hookRunner) sendProgress(ctx context.Context, event string, id uuid.UUID, in hookInput, capture api.ProgressInput) error {
 	name := redact.Text(r.harness.sessionName(in), 0)
 	if name == r.state.LoadName(in.SessionID) {
 		name = ""
 	}
-	if err := r.api.Progress(ctx, id, api.ProgressInput{Message: message, Name: name}); err != nil {
+	capture.Name = name
+	if err := r.api.Progress(ctx, id, capture); err != nil {
 		return err
 	}
 	if name != "" {
@@ -631,13 +636,13 @@ func (r *hookRunner) status(ctx context.Context, cwd string) []string {
 func (r *hookRunner) send(ctx context.Context, item spooled) error {
 	switch item.Op {
 	case "prompt":
-		_, err := r.api.Prompt(ctx, item.SessionID, item.Message, nil)
+		_, err := r.api.Prompt(ctx, item.SessionID, api.PromptInput{Message: item.Message, RequestID: item.RequestID})
 		return err
 	case "artifacts":
-		_, err := r.api.Artifacts(ctx, item.SessionID, item.Paths)
+		_, err := r.api.Artifacts(ctx, item.SessionID, api.ArtifactsInput{Paths: item.Paths, RequestID: item.RequestID})
 		return err
 	case "progress":
-		return r.api.Progress(ctx, item.SessionID, api.ProgressInput{Message: item.Message})
+		return r.api.Progress(ctx, item.SessionID, api.ProgressInput{Message: item.Message, RequestID: item.RequestID})
 	case "note":
 		if item.Note == nil {
 			return nil

@@ -21,7 +21,7 @@
 | `session-end` | `POST /v1/sessions/:id/progress` | `git diff --stat` of the checkout, when it shows changes, and the name of the session when it changed |
 | `session-end` | `POST /v1/sessions/:id/end` | Why the session ended, such as `clear` or `logout` |
 
-`BELLEK_CAPTURE` turns the prompt, file, progress and memory requests off one by one; the session start, location, checkpoint and end requests always run.
+`BELLEK_CAPTURE` turns the prompt, file, progress and memory requests off one by one; the session start, location, checkpoint and end requests always run. Each prompt, file, `stop`, checkpoint and memory request carries a `requestId`, a random uuid that lets the server store a request sent twice only once. The final diff at session end carries none and is not sent again.
 
 What waits on your disk, in `BELLEK_STATE_DIR/spool`, in the same redacted form in which it is sent:
 
