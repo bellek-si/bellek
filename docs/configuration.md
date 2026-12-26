@@ -5,7 +5,7 @@
 | Variable | Default | Meaning |
 |---|---|---|
 | `BELLEK_TOKEN` | the key `bellek login` stored | An API key, which starts with `bk_`. Required when no login is stored |
-| `BELLEK_URL` | `https://bellek.si` | The server |
+| `BELLEK_URL` | `https://bellek.si` | The server, an `http://` or `https://` address with a host name. Every command that reads the settings, `login` and `logout` included, refuses anything else |
 | `BELLEK_CAPTURE` | `prompts,files,progress,memory` | What the hooks record. `memory` is the memory of Claude Code and of [Omp](omp.md#memory-sync). Empty turns these four off; session start, location, the checkpoint note and session end still run, see [privacy.md](privacy.md) |
 | `BELLEK_CAPTURE_IGNORE` | `.env*,*.pem,*.key,*lock*,id_rsa*,id_dsa*,id_ecdsa*,id_ed25519*,.netrc,.npmrc,.pypirc,credentials,*credentials.json,.git-credentials` | Path globs the hooks never record. Empty ignores nothing |
 | `BELLEK_MEMORY_DIRS` | empty | Extra Claude Code memory folders to sync, comma separated |

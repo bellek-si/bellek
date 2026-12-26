@@ -132,7 +132,7 @@ func TestLoadReadsTheEnvironmentOnly(t *testing.T) {
 	t.Chdir(cwd)
 
 	_, err := Load()
-	require.EqualError(t, err, "no API key for https://bellek.si: run bellek login, or set BELLEK_TOKEN", "a key in a .env file is never used")
+	require.EqualError(t, err, "no API key for this server: run bellek login, or set BELLEK_TOKEN", "a key in a .env file is never used")
 
 	t.Setenv("BELLEK_TOKEN", testToken)
 	cfg, err := Load()
@@ -145,6 +145,43 @@ func TestLoadRefusesATokenThatIsNotAKey(t *testing.T) {
 	t.Setenv("BELLEK_TOKEN", "xxxxxxxxxxxxxxxx")
 	_, err := Load()
 	require.ErrorContains(t, err, "BELLEK_TOKEN must be an API key, which starts with bk_")
+}
+
+func TestLoadRefusesAURLThatIsNotAWebAddress(t *testing.T) {
+	for _, bad := range []string{"bellek.si", "localhost:8080", "127.0.0.1:8080", "https://", "https://:8080", "http://[x", "ftp://bellek.si", "bk_pasted_here"} {
+		t.Run(bad, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("BELLEK_URL", bad)
+			_, err := Load()
+			require.EqualError(t, err, "BELLEK_URL must be a web address such as https://bellek.si; correct it, or unset it to use that one")
+			_, loginErr := LoadWithoutKey()
+			require.Equal(t, err, loginErr, "login and logout refuse it too")
+		})
+	}
+	for _, good := range []string{"HTTPS://bellek.example", "http://localhost:8080/", "http://[::1]:8080", "https://bellek.example/api"} {
+		t.Run(good, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("BELLEK_TOKEN", testToken)
+			t.Setenv("BELLEK_URL", good)
+			_, err := Load()
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestLoadFindsTheLoginByTheWholeAddressAndNeverPrintsIt(t *testing.T) {
+	clearEnv(t)
+	const server = "https://user:hunter2@bellek.example:8443/some/path?q=query#fragment"
+	t.Setenv("BELLEK_URL", server)
+	_, err := Load()
+	require.EqualError(t, err, "no API key for this server: run bellek login, or set BELLEK_TOKEN")
+
+	require.NoError(t, credentials.Save("https://bellek.example:8443", credentials.Credential{Token: "bk_other"}))
+	require.NoError(t, credentials.Save(server, credentials.Credential{Token: "bk_stored"}))
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, server, cfg.ServerURL)
+	require.Equal(t, "bk_stored", cfg.Token, "the login is stored under the whole address")
 }
 
 func TestClearTextIsPlainHTTPToAnotherMachine(t *testing.T) {
