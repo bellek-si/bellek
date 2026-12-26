@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -351,6 +352,26 @@ func TestHookPromptSignalRoundTripAndRedeliveryAfterALostAck(t *testing.T) {
 	require.Contains(t, f.answer(t, "UserPromptSubmit"), "Signal from session "+me.Key+", response: 403.")
 }
 
+func TestHookPromptPrintsSignalsWhenTheReplayUsesUpItsTime(t *testing.T) {
+	f := newHookFixture(t)
+	f.recall("briefing", "prompt", "files")
+	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
+	f.run(t, "session-start", hookInput{SessionID: "peer", Cwd: "/repo"})
+	f.out.Reset()
+	f.signal(t, "peer", "c", api.Signal{Kind: "info", Message: "the review is done"})
+	require.NoError(t, f.state.Spool(spooled{Op: "artifacts", SessionID: f.session(t, "c").ID, Paths: []string{"auth.go"}}))
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	f.ctx, f.api.onArtifacts = ctx, cancel
+
+	f.run(t, "prompt", hookInput{SessionID: "c", Cwd: "/repo", Prompt: "carry on"})
+	require.Contains(t, f.answer(t, "UserPromptSubmit"), "info: the review is done.")
+	require.Equal(t, 1, f.api.called("Artifacts"), "the prompt still replays the spool")
+	entries, err := os.ReadDir(f.state.spool())
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "only the unfinished replay waits")
+}
+
 func TestHookPromptSignalsAreNotPrintedWhenRecallIsOff(t *testing.T) {
 	f := newHookFixture(t)
 	f.recall("briefing", "files")
@@ -461,7 +482,7 @@ func TestHookPromptOutageNeitherLosesNorAcknowledgesASignal(t *testing.T) {
 	f.api.down = false
 	f.run(t, "prompt", hookInput{SessionID: "c", Cwd: "/repo", Prompt: "third"})
 	require.Contains(t, f.answer(t, "UserPromptSubmit"), "Signal from session "+peer.Key, "the signal comes back after the outage")
-	require.Equal(t, []string{"prompt:first", "prompt:second", "prompt:third"}, f.api.sent, "the spooled prompt is replayed first")
+	require.Equal(t, []string{"prompt:first", "prompt:third", "prompt:second"}, f.api.sent, "the spooled prompt is replayed after the new one")
 	for i, acks := range f.api.promptAcks {
 		require.Empty(t, acks, "call %d carries no acknowledgement, the replay least of all", i)
 	}

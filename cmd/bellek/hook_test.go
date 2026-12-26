@@ -252,10 +252,10 @@ func TestHookSpoolsWhenTheServerIsDownAndDrainsLater(t *testing.T) {
 
 	f.api.down = false
 	f.run(t, "prompt", hookInput{SessionID: "c", Cwd: cwd, Prompt: "second"})
-	require.Equal(t, []string{"prompt:first", "artifacts:a.go", "progress:did it", "prompt:second"}, f.api.sent, "spooled requests go first, in order")
+	require.Equal(t, []string{"prompt:second", "prompt:first", "artifacts:a.go", "progress:did it"}, f.api.sent, "spooled requests follow the prompt, in order")
 	entries, _ = os.ReadDir(f.state.spool())
 	require.Empty(t, entries)
-	require.Equal(t, []string{"first", "second"}, f.session(t, "c").Prompts)
+	require.Equal(t, []string{"second", "first"}, f.session(t, "c").Prompts)
 }
 
 func TestHookDropsASpooledCaptureTheServerRefusesForGood(t *testing.T) {
@@ -290,6 +290,25 @@ func TestHookDropsSpooledCapturesOnceTheKeyIsRefused(t *testing.T) {
 	f.r.drain(f.ctx)
 	entries, _ := os.ReadDir(f.state.spool())
 	require.Empty(t, entries, "a capture never waits for a new key, which may belong to another workspace")
+}
+
+func TestHookPromptRefusedForItsKeyLeavesNothingInTheSpool(t *testing.T) {
+	f := newHookFixture(t)
+	f.r.cfg.Recall = []string{"prompt"}
+	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
+	f.api.down = true
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "did it"})
+	entries, err := os.ReadDir(f.state.spool())
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	f.api.down = false
+	f.api.errs["Prompt"], f.api.errs["Progress"] = errRefusedKey, errRefusedKey
+	f.run(t, "prompt", hookInput{SessionID: "c", Cwd: "/repo", Prompt: "keep going"})
+	require.Contains(t, f.out.String(), "refused BELLEK_TOKEN")
+	entries, err = os.ReadDir(f.state.spool())
+	require.NoError(t, err)
+	require.Empty(t, entries, "the next key may belong to another workspace")
 }
 
 func TestHookDoesNotSpoolRejectedCaptures(t *testing.T) {
@@ -1238,6 +1257,21 @@ func TestHookSessionEndKeepsTheMappingUntilTheServerAnswers(t *testing.T) {
 	require.NoError(t, f.state.SaveRecalled("orphan", recallMarker{Files: []string{"a.go"}}))
 	f.run(t, "session-end", hookInput{SessionID: "orphan", Cwd: "/repo"})
 	require.False(t, recalled(f.state, "orphan"), "an unmapped end still removes its recall marker")
+}
+
+func TestHookSessionEndSendsTheSpoolBeforeItEndsTheSession(t *testing.T) {
+	f := newHookFixture(t)
+	f.r.gitOps.diffStat = nil
+	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
+	s := f.session(t, "c")
+	f.api.down = true
+	f.run(t, "stop", hookInput{SessionID: "c", Cwd: "/repo", LastAssistantMessage: "did it"})
+
+	f.api.down = false
+	f.run(t, "session-end", hookInput{SessionID: "c", Cwd: "/repo"})
+	require.True(t, s.ended)
+	require.Len(t, s.Progress, 1, "an ended session takes no more captures")
+	require.Equal(t, "did it", s.Progress[0].Message)
 }
 
 func TestHookPreCompactDrainsAndSpoolsLikeTheOtherCaptureHooks(t *testing.T) {
