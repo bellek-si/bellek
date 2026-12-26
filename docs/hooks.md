@@ -94,12 +94,13 @@ The hooks keep their state in `BELLEK_STATE_DIR`, default `$XDG_STATE_HOME/belle
 | `sessions/<claude session id>` | The mapping: the Bellek session id |
 | `sessions/<claude session id>.name` | The session name last sent |
 | `sessions/<claude session id>.addressless` | Marks a session started in a repository without a remote, so each prompt looks for one |
+| `sessions/<claude session id>.project` | The Bellek project of the session, used to find older versions of a memory in the spool |
 | `recall/<claude session id>.json` | The recall marker, see [What the model sees](#what-the-model-sees) |
 | `spool/` | Requests waiting for the server, see [Guarantees](#guarantees) |
 | `memory/<directory hash>.json` | The memory sync marker of one directory |
 | `bash/<claude session id>-<tool use id>.json` | The snapshot of one Bash call, see [Bash](#bash) |
 
-The first four and the session's Bash snapshots go when the hooks end the session. Session start removes any Bash snapshot older than a day.
+The first five and the session's Bash snapshots go when the hooks end the session. Session start removes any Bash snapshot older than a day.
 
 ### The session name
 
@@ -199,9 +200,19 @@ To backfill from another machine, copy its memory directory and run `bellek impo
 ## Guarantees
 
 - Hooks read the event JSON Claude Code sends on stdin and log to stderr. An event over 1 MiB, such as a `Write` of a large file, does not parse and is dropped with a warning. `hook session-start`, `hook prompt` and `hook tool-use` print one JSON object on stdout only when there is context to add, and `hook pre-tool-use` and `hook stop` only to refuse while [the gate](#the-gate) is closed. No other hook prints there.
-- Every hook gives up after one second, `session-start` after four, and exits zero whatever happens at runtime, so a slow or missing server never blocks Claude Code. The gate makes no server call and is open in a session the server never started. Session start gets more because its first call to a remote server pays a full TLS handshake, about half a second on its own, and it stays under the five second `timeout` in `hooks.json`. Each git query gets at most 300ms of that budget. Only a missing or unknown `--harness`, a bad argument or an unknown event exits non zero, so a mistake in the hook block is loud.
-- A failed prompt, file, closing message, checkpoint or memory write call is written to `spool/`. The next hook that calls the server replays the spool first, oldest first, and stops at the first failure, except that an entry the server refuses for good, as `unauthorized`, `notFound`, `sessionEnded` or `validation`, is dropped with a warning so it never holds back the ones behind it. Session start and `hook prompt` replay after their own call instead, so a long spool never takes the time the signals need to arrive. An older entry can therefore reach the server after a newer prompt. At most sixteen sends are attempted per run, and entries dropped unsent do not count. An entry is renamed to `.sending` while it is in flight, so two hooks draining at once never send the same request, and one left behind by a killed hook is taken back after a minute. Entries older than seven days are dropped.
-- Never spooled: a request the server rejected, such as one with a refused key, one on an ended session or one past the 2000 capture writes per session, the final diff at session end, and the session start, location and end calls. `hook cwd` never replays the spool.
+- Every hook gives up after two seconds, `session-start` after four, and exits zero whatever happens at runtime, so a slow or missing server never blocks Claude Code. The gate makes no server call and is open in a session the server never started. Session start gets more time because it also reads the briefing, and it stays under the five second `timeout` in `hooks.json`. Each git query gets at most 300ms. Only a missing or unknown `--harness`, a bad argument or an unknown event exits non zero, so a mistake in the hook block is loud.
+- **What waits.** A prompt, file, closing message, checkpoint or edited memory whose request fails waits in `spool/` for a later hook. A memory is written there before it is sent, so a killed hook does not lose it. A memory file that fails at session start is read again at the next start instead, and waits in `spool/` only when it replaced an older version there.
+- **For how long.** An entry older than seven days is never sent. The next session start, replay or failed prompt, file, closing message or checkpoint deletes it.
+- **In what order.** A hook sends its own captures first, then replays the spool, oldest first, only when at least one capture succeeded and none failed. So a new prompt can reach the server before an older one that waited. `session-start` replays after the briefing and before it syncs memory files. `session-end` replays before it sends anything, because the server refuses a capture of an ended session.
+- **When a replay stops.** It stops at the first failure, after sixteen sends, or with less than 0.7 seconds of the hook's time left. An entry the server refuses for good, as `unauthorized`, `notFound`, `sessionEnded` or `validation`, is dropped with a warning and the replay goes on. `hook prompt` also replays when its key is refused, which drops waiting entries this way. An entry a killed hook was sending is tried again after a minute. A request whose answer was lost is sent again, so the server can store it twice.
+- **Versions of a memory.** A newer version replaces the older ones waiting in `spool/`, and they come back only when the server refuses it at once. If it has to wait and is refused later, both are gone. While another hook sends an older version, the newer one waits. No other capture is replaced.
+- **When that order can be wrong.** An older version of a memory can still arrive last when:
+  - the clock of the machine goes back
+  - a hook is paused for over a minute while it sends, as by a sleeping laptop
+  - a hook cannot write to `spool/`, or cannot lock it: another hook holds it, the file system has no file locks, or the machine runs neither Linux nor macOS
+  - the older version was queued by an older release, or by another session when either session was started by one
+  - a global memory was queued under another Bellek key
+- Never waiting in the spool: a request the server rejected, such as one with a refused key, one on an ended session or one past the 2000 capture writes per session, the final diff at session end, and the session start, location and end calls. `hook cwd` never replays the spool.
 - A session whose start failed has no mapping, so its hooks record nothing until the next session start event, such as a compaction or a resume, starts one.
 - The server ends an agent session that has not written, read its briefing or reported a new location for a day. It writes a handoff on each task the session holds, with its last progress message as the summary, so a session whose `SessionEnd` never reached the server still leaves its best handoff.
 - When the server has ended the mapped session, as the idle sweep does, or no longer has it because its project was deleted, the next prompt or session start briefing that hears `sessionEnded` or `notFound` with `session not found` drops the mapping, starts a new session and carries on with it, so the context line names a session that records. Without a repository address it starts none and says nothing. Writes from other hooks before that are rejected and not spooled.

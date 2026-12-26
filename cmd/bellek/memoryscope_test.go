@@ -113,6 +113,7 @@ func TestHookMemorySyncInTheTurnSpoolsAMoveThatFails(t *testing.T) {
 	p := writeMemory(t, dir, "prefers-pnpm", "Use pnpm", "feedback", "2026-09-17T11:00:00.000Z", "Always pnpm, and pnpm dlx.")
 	f.run(t, "tool-use", hookInput{SessionID: "c", Cwd: "/repo", ToolName: "Write", ToolInput: json.RawMessage(`{"file_path":"` + p + `"}`)})
 
+	require.Equal(t, 1, moves.moves, "a move that failed is not tried again in the same hook")
 	require.Equal(t, api.GlobalProjectKey, f.state.LoadMarker(dir)["prefers-pnpm"].Scope, "the memory itself landed")
 	require.Len(t, f.globalNotes(t, api.KindDecision, "prefers-pnpm"), 2, "the seed walk and this edit, each sent once; the failed move is spooled on its own")
 	entries, err := os.ReadDir(f.state.spool())
