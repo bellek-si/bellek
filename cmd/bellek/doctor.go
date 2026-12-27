@@ -19,9 +19,9 @@ var doctorCmd = &cobra.Command{
 		out := cmd.OutOrStdout()
 		health, err := c.Health(cmd.Context())
 		if err != nil {
-			return fmt.Errorf("server unreachable at %s: %w", a.cfg.ServerURL, err)
+			return fmt.Errorf("server unreachable at %s: %w", a.cfg.Server(), err)
 		}
-		fmt.Fprintf(out, "server: ok (%s)\n", a.cfg.ServerURL)
+		fmt.Fprintf(out, "server: ok (%s)\n", a.cfg.Server())
 		fmt.Fprintf(out, "versions: client %s, server %s\n", Version, cmp.Or(health.Version, "unknown"))
 		tooOld := versionBelow(Version, health.MinClientVersion)
 		if tooOld {

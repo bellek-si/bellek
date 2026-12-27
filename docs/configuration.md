@@ -1,6 +1,6 @@
 # Configuration
 
-`bellek` reads its settings from the environment. The one thing it reads from a file is the key [`bellek login`](#login) stored, and only when `BELLEK_TOKEN` is unset, so a key the agent passes always decides the workspace. For Claude Code, set the variables in the `env` of `~/.claude/settings.json`, or in a repository's untracked `.claude/settings.local.json`. For Omp, export them in the shell that starts it.
+`bellek` reads its settings from the environment. The one thing it reads from a file is the key [`bellek login`](#login) stored, and only when `BELLEK_TOKEN` is unset, so a key the agent passes always decides the workspace. Which servers it accepts, and why it refuses a setting that a project's `.env` names, is under [Which server gets your key](#which-server-gets-your-key). For Claude Code, set the variables in the `env` of `~/.claude/settings.json`, or in a repository's untracked `.claude/settings.local.json`. For Omp, export them in the shell that starts it.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -16,6 +16,14 @@
 
 `bellek config` prints the settings it reads, with the key masked. Its `tokenSource` line says whether the key comes from `BELLEK_TOKEN` or from the stored login.
 
+## Which server gets your key
+
+- `bellek` sends your key and your sessions to `https://bellek.si`, to a server on this machine (`localhost`, `127.0.0.1`, `::1`) and to a server with a stored [login](#login) for the same `BELLEK_URL`. For any other `BELLEK_URL` it stops with an error before it sends anything, also when `BELLEK_TOKEN` is set. If you chose that server, run `bellek login` once with that `BELLEK_URL`.
+- Omp loads the `.env` of the folder it starts in, and a project must not choose your settings. So `bellek` checks the `.env` of the folder it runs in and of the folder Omp started in. When one names a `BELLEK_` variable of the table above, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` or `CLAUDE_CONFIG_DIR`, and that variable is set, `bellek` stops and says which one. In a hook that means nothing is recorded. Remove the name from the `.env`, and restart the agent.
+- It cannot tell who set the variable, so it also stops when you exported it yourself, such as `SSL_CERT_FILE` for a company certificate, or loaded the file with direnv. A line that starts with `#` does not count, and neither does the `.env` of your home folder. `LOG_LEVEL` and the proxy variables may stay in the file.
+- Claude Code itself takes the `env` of a repository's `.claude/settings.json` once you trust the folder, and without asking under `claude -p`. A key committed there decides the workspace of your session, so check that file in a repository you do not know.
+- These rules do not make an unknown repository safe to open: an agent takes more than Bellek's settings from its files.
+
 ## Login
 
 ```bash
@@ -25,7 +33,7 @@ bellek logout
 
 `bellek login` prints a page address on the server in `BELLEK_URL`, opens it in the browser and waits five minutes at a `Login code: ` prompt; `--no-browser` only prints the address. Log in there, pick a workspace and approve.
 
-- Browser on the same machine: the page hands the key back to the command on `127.0.0.1`, on a port the command picked, five seconds after you approve, or at once with Finish on this computer.
+- Browser on the same machine: the page hands the key back to the command on `127.0.0.1`, on a port the command picked, five seconds after you approve, or at once with Done.
 - Browser on another machine, such as over ssh: open the address there, approve, copy the login code the page shows and paste it at the prompt. The command names the user and workspace of the key and asks `Store it? [y/N]`. A line that is not this login's code prints "Not the code of this login." and the wait goes on. The command reads codes only from a terminal, never from a pipe.
 - Never send the login code to anyone. It is the key sealed for the command that started this login, so whoever started that command gets a key that acts as you.
 - Run it on a machine only you use. Another user of the same machine can see the page address while the browser starts and answer in your place; the last line names the account whose key was stored, so check it.

@@ -13,7 +13,7 @@ This repository is the Bellek client: the `bellek` command, the plugin for Claud
 Report anything that lets the client:
 
 - send something it should not, such as a secret the redaction should have removed, a file under `BELLEK_CAPTURE_IGNORE`, or text from a session that capture is off for
-- send your API key anywhere but `BELLEK_URL`
+- send your API key anywhere but `BELLEK_URL`, or to a server that [docs/configuration.md](docs/configuration.md#which-server-gets-your-key) says it refuses
 - write outside its state directory, the `credentials.json` of `bellek login` or the folder you passed to `bellek export`
 - run a command or change a file because of something the server sent
 

@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,25 +39,40 @@ const (
 	TokenFromLogin = "the stored login"
 )
 
-// Load reads the environment, and the key bellek login stored only when
-// BELLEK_TOKEN is unset. The hooks, bellek mcp and the CLI run inside whatever
-// repository Claude Code has open, so the key in its environment decides the
-// workspace before any file does.
+// ErrProjectFile is the refusal of a setting that a project's .env names.
+var ErrProjectFile = errors.New("the .env file of the folder this started in names")
+
+// settingName also holds the variables that pick the trusted certificates, the
+// stored login, the state and the memory files. It leaves out LOG_LEVEL and the
+// proxies, which projects set for themselves and which cannot read TLS alone.
+var settingName = regexp.MustCompile(`(?i)\b(BELLEK_(URL|TOKEN|CAPTURE|CAPTURE_IGNORE|MEMORY_DIRS|RECALL|BRIEF_TOKENS|STATE_DIR)|SSL_CERT_(FILE|DIR)|XDG_(CONFIG|STATE)_HOME|CLAUDE_CONFIG_DIR)\b`)
+
+// Load reads the environment, and the key bellek login stored when BELLEK_TOKEN
+// is unset. A server other than the default or this machine needs a stored
+// login even with BELLEK_TOKEN set, because the address may not be the user's
+// choice. The hooks, bellek mcp and the CLI run inside whatever repository
+// Claude Code has open, so the key in its environment decides the workspace
+// before any file does.
 func Load() (*Config, error) {
 	cfg, err := LoadWithoutKey()
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Token == "" {
+	chosen := cfg.ServerURL == DefaultServerURL || cfg.loopback()
+	if cfg.Token == "" || !chosen {
 		stored, ok, err := credentials.Load(cfg.ServerURL)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
-			// The hooks show this error to the model, so it holds no part of BELLEK_URL, which may carry a password or other text.
+		// The hooks show these errors to the model, so they hold no part of BELLEK_URL, which may carry a password or other text.
+		switch {
+		case !ok && !chosen:
+			return nil, errors.New("BELLEK_URL names a server this machine has no login for. Unset it, unless the user chose that server: then the user has to run bellek login")
+		case !ok:
 			return nil, errors.New("no API key for this server: run bellek login, or set BELLEK_TOKEN")
+		case cfg.Token == "":
+			cfg.Token, cfg.TokenSource = stored.Token, TokenFromLogin
 		}
-		cfg.Token, cfg.TokenSource = stored.Token, TokenFromLogin
 	}
 	if !strings.HasPrefix(cfg.Token, api.KeyPrefix) {
 		if cfg.TokenSource == TokenFromLogin {
@@ -69,6 +86,9 @@ func Load() (*Config, error) {
 // LoadWithoutKey serves bellek login and logout, which run before a key
 // exists. Token holds BELLEK_TOKEN as written, unchecked.
 func LoadWithoutKey() (*Config, error) {
+	if err := refuseProjectFile(); err != nil {
+		return nil, err
+	}
 	cfg := &Config{
 		ServerURL:     strings.TrimRight(value("BELLEK_URL", DefaultServerURL), "/"),
 		Token:         os.Getenv("BELLEK_TOKEN"),
@@ -91,6 +111,54 @@ func LoadWithoutKey() (*Config, error) {
 		cfg.BriefTokens = n
 	}
 	return cfg, nil
+}
+
+// refuseProjectFile stops a repository from choosing the server, the key or
+// any other setting: Omp loads the .env of the folder it starts in. PWD still
+// names that folder when omp --cwd runs this command in another one. It looks
+// for names, not values, because Omp's reading of the file is looser than any
+// parser here would be.
+func refuseProjectFile() error {
+	for _, dir := range []string{".", os.Getenv("PWD")} {
+		if err := refuseSettingsIn(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func refuseSettingsIn(dir string) error {
+	if home, err := os.UserHomeDir(); err == nil && sameDir(dir, home) {
+		return nil
+	}
+	path := filepath.Join(dir, ".env")
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	for line := range strings.FieldsFuncSeq(string(raw), func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		for _, name := range settingName.FindAllString(line, -1) {
+			if _, set := os.LookupEnv(name); set {
+				return fmt.Errorf("%w %s, and Bellek takes no setting from a project's file. The user has to remove it there", ErrProjectFile, name)
+			}
+		}
+	}
+	return nil
+}
+
+func sameDir(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
 }
 
 func value(name, fallback string) string {
@@ -130,9 +198,24 @@ func Recall() []string {
 
 func (c *Config) ClearText() bool {
 	u, err := url.Parse(c.ServerURL)
-	if err != nil || u.Scheme != "http" || u.Hostname() == "localhost" {
+	return err == nil && u.Scheme == "http" && !c.loopback()
+}
+
+func (c *Config) loopback() bool {
+	u, err := url.Parse(c.ServerURL)
+	if err != nil {
 		return false
 	}
 	ip := net.ParseIP(u.Hostname())
-	return ip == nil || !ip.IsLoopback()
+	return u.Hostname() == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+// Server is ServerURL without what must not reach a log or the model: a
+// password, a path and a query.
+func (c *Config) Server() string {
+	u, err := url.Parse(c.ServerURL)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }

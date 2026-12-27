@@ -24,7 +24,7 @@ var mcpCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		a.log.Infow("mcp bridge ready", "server", a.cfg.ServerURL, "cwd", cwd)
+		a.log.Infow("mcp bridge ready", "server", a.cfg.Server(), "cwd", cwd)
 		return srv.Run(ctx, &mcp.StdioTransport{})
 	}),
 }

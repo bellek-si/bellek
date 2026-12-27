@@ -112,7 +112,8 @@ var hookCmd = &cobra.Command{
 		a, err := newAppWith(stderrLogger)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "bellek hook:", err)
-			if args[0] == "session-start" && slices.Contains(config.Recall(), "briefing") {
+			// The refused file may be what turned recall off.
+			if args[0] == "session-start" && (errors.Is(err, config.ErrProjectFile) || slices.Contains(config.Recall(), "briefing")) {
 				r := &hookRunner{out: cmd.OutOrStdout()}
 				_ = r.answer("SessionStart", api.OneLine(fmt.Sprintf("Bellek cannot start, so this session is not recorded: %v. Tell the user, who has to restart the agent after the fix.", err)))
 			}
@@ -226,9 +227,9 @@ func (r *hookRunner) sessionStart(ctx context.Context, in hookInput) error {
 			switch {
 			case !recall:
 			case errors.As(err, &unreachable) && unreachable.Timeout():
-				_ = r.answer("SessionStart", fmt.Sprintf("Bellek at %s did not answer in time, so this session is not recorded.", r.cfg.ServerURL))
+				_ = r.answer("SessionStart", fmt.Sprintf("Bellek at %s did not answer in time, so this session is not recorded.", r.cfg.Server()))
 			case errors.As(err, &unreachable):
-				_ = r.answer("SessionStart", fmt.Sprintf("Bellek is not reachable at %s, so this session is not recorded.", r.cfg.ServerURL))
+				_ = r.answer("SessionStart", fmt.Sprintf("Bellek is not reachable at %s, so this session is not recorded.", r.cfg.Server()))
 			case client.IsCode(err, api.CodeUnauthorized):
 				_ = r.answer("SessionStart", r.refused())
 			}
@@ -702,7 +703,7 @@ func (r *hookRunner) refused() string {
 	if r.cfg.TokenSource == config.TokenFromLogin {
 		fix = "run bellek login again"
 	}
-	return fmt.Sprintf("Bellek at %s refused %s, so this session is not recorded. The key may be revoked or expired; %s.", r.cfg.ServerURL, r.cfg.TokenSource, fix)
+	return fmt.Sprintf("Bellek at %s refused %s, so this session is not recorded. The key may be revoked or expired; %s.", r.cfg.Server(), r.cfg.TokenSource, fix)
 }
 
 func (r *hookRunner) warn(event, format string, args ...any) {
