@@ -52,7 +52,6 @@ func TestVersionCommandPrintsTheVersion(t *testing.T) {
 
 func setConfigEnv(t *testing.T) {
 	t.Helper()
-	t.Chdir(t.TempDir())
 	isolateHome(t)
 	t.Setenv("LOG_LEVEL", "")
 	t.Setenv("BELLEK_TOKEN", "bk_"+strings.Repeat("x", 16))
@@ -61,9 +60,10 @@ func setConfigEnv(t *testing.T) {
 
 const closedServer = "http://127.0.0.1:1"
 
-// isolateHome keeps a test away from the login stored on the machine it runs on.
+// isolateHome also leaves the working folder, because bellek checks the .env there.
 func isolateHome(t *testing.T) {
 	t.Helper()
+	t.Chdir(t.TempDir())
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))

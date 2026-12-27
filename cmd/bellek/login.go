@@ -137,7 +137,7 @@ func runLogin(ctx context.Context, cfg *config.Config, in io.Reader, out io.Writ
 	}.Encode()
 
 	if cfg.ClearText() {
-		fmt.Fprintf(out, "warning: %s is plain http to another machine, so the key crosses the network unencrypted\n", cfg.ServerURL)
+		fmt.Fprintf(out, "warning: %s is plain http to another machine, so the key crosses the network unencrypted\n", cfg.Server())
 	}
 	fmt.Fprintf(out, "Approve the login in a browser:\n\n  %s\n\n", page)
 	if open != nil {

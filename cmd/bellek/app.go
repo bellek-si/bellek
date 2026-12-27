@@ -66,7 +66,7 @@ func (a *app) client(opts ...client.Option) *client.Client {
 
 func (a *app) remote() (string, string) {
 	if a.cfg.ClearText() {
-		a.log.Warnw("BELLEK_URL is plain http to another machine, so the key and every capture cross the network unencrypted", "url", a.cfg.ServerURL)
+		a.log.Warnw("BELLEK_URL is plain http to another machine, so the key and every capture cross the network unencrypted", "url", a.cfg.Server())
 	}
 	return a.cfg.ServerURL, a.cfg.Token
 }

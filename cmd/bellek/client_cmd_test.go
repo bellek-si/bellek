@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/bellek-si/bellek/api"
+	"github.com/bellek-si/bellek/internal/credentials"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,18 +17,22 @@ const minClientVersion = "v0.1.0"
 func TestConfigCommandPrintsTheServerURL(t *testing.T) {
 	setConfigEnv(t)
 	t.Setenv("BELLEK_URL", "https://bellek.example/")
+	require.NoError(t, credentials.Save("https://bellek.example", credentials.Credential{Token: "bk_stored"}))
 
 	out, err := run(t, "config")
 	require.NoError(t, err)
 	require.Contains(t, out, "serverUrl=https://bellek.example\n", "the trailing slash is trimmed once, at load")
 }
 
+func withPassword(server string) string {
+	return strings.Replace(server, "://", "://user:hunter2@", 1)
+}
+
 func TestDoctorCommandReportsAnUnreachableServer(t *testing.T) {
 	setConfigEnv(t)
+	t.Setenv("BELLEK_URL", withPassword(closedServer)+"/path")
 	_, err := run(t, "doctor")
-	require.Error(t, err)
-	require.ErrorContains(t, err, "server unreachable")
-	require.ErrorContains(t, err, closedServer, "the message names the server it tried")
+	require.ErrorContains(t, err, "server unreachable at "+closedServer+": ", "the message names the server it tried")
 }
 
 func TestMCPCommandFailsWhenTheServerIsDown(t *testing.T) {
@@ -69,6 +74,7 @@ func TestDoctorCommandReportsWhatTheServerCounts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			setConfigEnv(t)
 			s := serveFake(t)
+			t.Setenv("BELLEK_URL", withPassword(s.URL))
 			s.doctor = tt.report
 
 			out, err := run(t, "doctor")
@@ -315,6 +321,7 @@ func TestImportCommandReportsWhatItChanged(t *testing.T) {
 func TestMCPCommandBridgesTheServerAndLeavesStdoutToTheProtocol(t *testing.T) {
 	setConfigEnv(t)
 	s := serveFake(t)
+	t.Setenv("BELLEK_URL", withPassword(s.URL))
 	empty, err := os.Open(os.DevNull)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = empty.Close() })

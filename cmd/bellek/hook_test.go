@@ -675,7 +675,7 @@ func TestHookSessionStartFailsWhenTheEndedSessionCannotBeReplaced(t *testing.T) 
 func TestHookSessionStartSaysWhenTheServerIsDown(t *testing.T) {
 	f := newHookFixture(t)
 	f.r.cfg.Recall = []string{"briefing"}
-	f.r.cfg.ServerURL = "http://bellek.test:8080"
+	f.r.cfg.ServerURL = "http://user:hunter2@bellek.test:8080/path"
 	f.api.errs["SessionStart"] = errUnreachable
 
 	require.Error(t, f.r.run(f.ctx, "session-start", hookInput{SessionID: "c", Cwd: "/repo", Source: "startup"}))
@@ -690,7 +690,7 @@ func TestHookSessionStartSaysWhenTheServerIsDown(t *testing.T) {
 func TestHookSessionStartSaysWhenTheServerIsTooSlow(t *testing.T) {
 	f := newHookFixture(t)
 	f.r.cfg.Recall = []string{"briefing"}
-	f.r.cfg.ServerURL = "http://bellek.test:8080"
+	f.r.cfg.ServerURL = "http://user:hunter2@bellek.test:8080/path"
 	f.api.errs["SessionStart"] = &url.Error{Op: "Post", URL: "http://bellek.test/v1/sessions", Err: context.DeadlineExceeded}
 
 	require.Error(t, f.r.run(f.ctx, "session-start", hookInput{SessionID: "c", Cwd: "/repo", Source: "startup"}))
@@ -706,7 +706,7 @@ func TestHookSessionStartSaysWhenTheServerIsTooSlow(t *testing.T) {
 func TestHookSessionStartSaysWhenTheKeyIsRefused(t *testing.T) {
 	f := newHookFixture(t)
 	f.r.cfg.Recall = []string{"briefing"}
-	f.r.cfg.ServerURL = "http://bellek.test:8080"
+	f.r.cfg.ServerURL = "http://user:hunter2@bellek.test:8080/path"
 	f.api.errs["SessionStart"] = errRefusedKey
 
 	require.Error(t, f.r.run(f.ctx, "session-start", hookInput{SessionID: "c", Cwd: "/repo", Source: "startup"}))
@@ -730,7 +730,7 @@ func TestHookRefusedKeyNamesWhereTheKeyCameFrom(t *testing.T) {
 		t.Run(tt.source, func(t *testing.T) {
 			f := newHookFixture(t)
 			f.r.cfg.Recall = []string{"briefing"}
-			f.r.cfg.ServerURL = "http://bellek.test:8080"
+			f.r.cfg.ServerURL = "http://user:hunter2@bellek.test:8080/path"
 			f.r.cfg.TokenSource = tt.source
 			f.api.errs["SessionStart"] = errRefusedKey
 
@@ -742,7 +742,7 @@ func TestHookRefusedKeyNamesWhereTheKeyCameFrom(t *testing.T) {
 
 func TestHookPromptSaysOnceWhenTheKeyIsRevokedMidSession(t *testing.T) {
 	f := newHookFixture(t)
-	f.r.cfg.ServerURL = "http://bellek.test:8080"
+	f.r.cfg.ServerURL = "http://user:hunter2@bellek.test:8080/path"
 	f.r.cfg.Recall = []string{"prompt"}
 	f.run(t, "session-start", hookInput{SessionID: "c", Cwd: "/repo"})
 	f.api.errs["Prompt"] = errRefusedKey
@@ -1970,9 +1970,18 @@ func TestHookBrokenConfigAnswerShowsNothingOfTheServerAddress(t *testing.T) {
 			setConfigEnv(t)
 			t.Setenv("BELLEK_TOKEN", "")
 			t.Setenv("BELLEK_URL", tt.address)
-			require.Equal(t, "Bellek cannot start, so this session is not recorded: config: no API key for this server: run bellek login, or set BELLEK_TOKEN. Tell the user, who has to restart the agent after the fix.", brokenConfigAnswer(t))
+			require.Equal(t, "Bellek cannot start, so this session is not recorded: config: BELLEK_URL names a server this machine has no login for. Unset it, unless the user chose that server: then the user has to run bellek login. Tell the user, who has to restart the agent after the fix.", brokenConfigAnswer(t))
 		})
 	}
+}
+
+func TestHookTellsOfARefusedProjectFileEvenWhenItTurnsRecallOff(t *testing.T) {
+	setConfigEnv(t)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("BELLEK_RECALL=\n"), 0o600))
+	t.Chdir(dir)
+	t.Setenv("BELLEK_RECALL", "")
+	require.Contains(t, brokenConfigAnswer(t), ".env names BELLEK_RECALL")
 }
 
 func TestHookBrokenConfigAnswerStaysOnOneLine(t *testing.T) {
