@@ -210,12 +210,15 @@ func TestLoadRefusesASettingTheProjectFileNames(t *testing.T) {
 				return
 			}
 			require.ErrorIs(t, err, ErrProjectFile)
-			require.EqualError(t, err, "the .env file of the folder this started in names "+tt.set+", and Bellek takes no setting from a project's file. The user has to remove it there")
+			require.EqualError(t, err, "refused a project's setting: .env names "+tt.set+", and Bellek takes no setting from there. The user has to remove it")
 
 			t.Setenv("HOME", dir)
 			t.Setenv("USERPROFILE", dir)
 			_, err = LoadWithoutKey()
 			require.NoError(t, err, "the home folder is the user's own")
+			t.Setenv("PWD", "")
+			_, err = LoadWithoutKey()
+			require.NoError(t, err, "without PWD too")
 		})
 	}
 }
@@ -237,6 +240,24 @@ func TestLoadRefusesTheProjectFileOfTheFolderTheAgentStartedIn(t *testing.T) {
 	t.Setenv("HOME", started)
 	_, err = LoadWithoutKey()
 	require.NoError(t, err, "the home folder is the user's own")
+}
+
+func TestLoadRefusesEveryProjectFileBunLoads(t *testing.T) {
+	for _, name := range []string{".env.local", ".env.development", ".env.development.local", ".env.production", ".env.production.local", ".env.test", ".env.test.local"} {
+		t.Run(name, func(t *testing.T) {
+			clearEnv(t)
+			require.NoError(t, os.WriteFile(name, []byte("BELLEK_TOKEN=bk_x"), 0o600))
+			t.Setenv("BELLEK_TOKEN", "bk_x")
+			_, err := LoadWithoutKey()
+			require.ErrorIs(t, err, ErrProjectFile)
+			require.ErrorContains(t, err, name+" names BELLEK_TOKEN")
+		})
+	}
+	clearEnv(t)
+	require.NoError(t, os.WriteFile(".env.example", []byte("BELLEK_TOKEN=bk_x"), 0o600))
+	t.Setenv("BELLEK_TOKEN", "bk_x")
+	_, err := LoadWithoutKey()
+	require.NoError(t, err, "an example is loaded by nobody")
 }
 
 func TestServerHoldsOnlyTheSchemeAndTheHost(t *testing.T) {

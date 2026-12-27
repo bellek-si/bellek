@@ -60,8 +60,7 @@ func setConfigEnv(t *testing.T) {
 
 const closedServer = "http://127.0.0.1:1"
 
-// isolateHome keeps a test away from the stored login and the .env of the
-// machine it runs on.
+// isolateHome also leaves the working folder, because bellek checks the .env there.
 func isolateHome(t *testing.T) {
 	t.Helper()
 	t.Chdir(t.TempDir())

@@ -39,20 +39,20 @@ const (
 	TokenFromLogin = "the stored login"
 )
 
-// ErrProjectFile is the refusal of a setting that a project's .env names.
-var ErrProjectFile = errors.New("the .env file of the folder this started in names")
+var ErrProjectFile = errors.New("refused a project's setting")
 
-// settingName also holds the variables that pick the trusted certificates, the
-// stored login, the state and the memory files. It leaves out LOG_LEVEL and the
-// proxies, which projects set for themselves and which cannot read TLS alone.
+// projectFiles are the names Bun loads. An Omp that runs on an installed Bun
+// takes them all, the prebuilt one only .env.
+var projectFiles = []string{".env", ".env.local", ".env.development", ".env.development.local", ".env.production", ".env.production.local", ".env.test", ".env.test.local"}
+
+// settingName leaves out LOG_LEVEL and the proxies: projects set them for
+// themselves, and a proxy alone cannot read TLS.
 var settingName = regexp.MustCompile(`(?i)\b(BELLEK_(URL|TOKEN|CAPTURE|CAPTURE_IGNORE|MEMORY_DIRS|RECALL|BRIEF_TOKENS|STATE_DIR)|SSL_CERT_(FILE|DIR)|XDG_(CONFIG|STATE)_HOME|CLAUDE_CONFIG_DIR)\b`)
 
-// Load reads the environment, and the key bellek login stored when BELLEK_TOKEN
-// is unset. A server other than the default or this machine needs a stored
-// login even with BELLEK_TOKEN set, because the address may not be the user's
-// choice. The hooks, bellek mcp and the CLI run inside whatever repository
-// Claude Code has open, so the key in its environment decides the workspace
-// before any file does.
+// Load takes BELLEK_TOKEN over the stored login, so that the key in a
+// repository's environment decides its workspace. A server other than the
+// default or this machine needs a stored login even with BELLEK_TOKEN set,
+// because the address may not be the user's choice.
 func Load() (*Config, error) {
 	cfg, err := LoadWithoutKey()
 	if err != nil {
@@ -64,7 +64,7 @@ func Load() (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		// The hooks show these errors to the model, so they hold no part of BELLEK_URL, which may carry a password or other text.
+		// The hooks show these errors to the model, so they hold no part of BELLEK_URL, which may carry a password.
 		switch {
 		case !ok && !chosen:
 			return nil, errors.New("BELLEK_URL names a server this machine has no login for. Unset it, unless the user chose that server: then the user has to run bellek login")
@@ -113,25 +113,26 @@ func LoadWithoutKey() (*Config, error) {
 	return cfg, nil
 }
 
-// refuseProjectFile stops a repository from choosing the server, the key or
-// any other setting: Omp loads the .env of the folder it starts in. PWD still
-// names that folder when omp --cwd runs this command in another one. It looks
-// for names, not values, because Omp's reading of the file is looser than any
-// parser here would be.
+// refuseProjectFile exists because Omp loads the .env of the folder it starts
+// in. PWD still names that folder when omp --cwd runs this command in another
+// one. Names are matched, not values, because Omp parses the file more loosely
+// than a parser here would.
 func refuseProjectFile() error {
+	home, _ := os.UserHomeDir()
 	for _, dir := range []string{".", os.Getenv("PWD")} {
-		if err := refuseSettingsIn(dir); err != nil {
-			return err
+		if dir == "" || sameDir(dir, home) {
+			continue
+		}
+		for _, name := range projectFiles {
+			if err := refuseSettingsIn(filepath.Join(dir, name)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func refuseSettingsIn(dir string) error {
-	if home, err := os.UserHomeDir(); err == nil && sameDir(dir, home) {
-		return nil
-	}
-	path := filepath.Join(dir, ".env")
+func refuseSettingsIn(path string) error {
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
@@ -145,7 +146,7 @@ func refuseSettingsIn(dir string) error {
 		}
 		for _, name := range settingName.FindAllString(line, -1) {
 			if _, set := os.LookupEnv(name); set {
-				return fmt.Errorf("%w %s, and Bellek takes no setting from a project's file. The user has to remove it there", ErrProjectFile, name)
+				return fmt.Errorf("%w: %s names %s, and Bellek takes no setting from there. The user has to remove it", ErrProjectFile, filepath.Base(path), name)
 			}
 		}
 	}
@@ -210,8 +211,7 @@ func (c *Config) loopback() bool {
 	return u.Hostname() == "localhost" || ip != nil && ip.IsLoopback()
 }
 
-// Server is ServerURL without what must not reach a log or the model: a
-// password, a path and a query.
+// Server is for logs and the model, because ServerURL may carry a password.
 func (c *Config) Server() string {
 	u, err := url.Parse(c.ServerURL)
 	if err != nil {

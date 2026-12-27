@@ -1981,7 +1981,7 @@ func TestHookTellsOfARefusedProjectFileEvenWhenItTurnsRecallOff(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("BELLEK_RECALL=\n"), 0o600))
 	t.Chdir(dir)
 	t.Setenv("BELLEK_RECALL", "")
-	require.Contains(t, brokenConfigAnswer(t), "the .env file of the folder this started in names BELLEK_RECALL")
+	require.Contains(t, brokenConfigAnswer(t), ".env names BELLEK_RECALL")
 }
 
 func TestHookBrokenConfigAnswerStaysOnOneLine(t *testing.T) {
